@@ -15,6 +15,7 @@ import { useSubmit } from "@/hooks/useSubmit";
 import { createExpense, getAllExpenses } from "@/services/ExpenseServices";
 import type { PayMode } from "@/types";
 import { fmtDate, inr, num, sum, today } from "@/utils/Format";
+import { cleanExpenseType, EXPENSE_TYPE_MAX, expenseTypeError } from "@/utils/Validation";
 
 export default function ExpensesScreen() {
   const { toast } = useUI();
@@ -25,10 +26,12 @@ export default function ExpensesScreen() {
 
   if (!q.data) return <LoadState error={q.error} onRetry={q.reload} />;
   const expenses = q.data;
+  const typeErr = expenseTypeError(f.type);
 
   const save = () => {
     const amount = num(f.amount);
     if (!f.date || !f.type.trim() || amount <= 0) return toast("Enter date, type and amount", "error");
+    if (typeErr) return toast(typeErr, "error");
     run(async () => {
       await createExpense({ date: f.date, expenseType: f.type.trim(), paymentType: f.mode, amount, description: f.desc.trim() });
       setF({ ...f, type: "", amount: "", desc: "" });
@@ -68,7 +71,15 @@ export default function ExpensesScreen() {
               <Input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
             </Field>
             <Field label="Expense type">
-              <Input value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} placeholder="Freight, Labour…" />
+              <Input
+                value={f.type}
+                onChange={(e) => setF({ ...f, type: cleanExpenseType(e.target.value) })}
+                placeholder="Freight, Labour…"
+                maxLength={EXPENSE_TYPE_MAX}
+                className={typeErr ? "input-error" : ""}
+                aria-invalid={!!typeErr}
+              />
+              {typeErr && <small className="field-error">{typeErr}</small>}
             </Field>
             <Field label="Payment mode">
               <Select value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value as PayMode })} options={["Cash", "Upi", "Account"]} />

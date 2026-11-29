@@ -8,15 +8,25 @@ export function Field({
   children,
   style,
   hint,
+  required,
 }: {
   label: string;
   children: ReactNode;
   style?: CSSProperties;
   hint?: string;
+  /** Shows the mandatory marker; pair the form with <RequiredLegend />. */
+  required?: boolean;
 }) {
   return (
     <div className="field" style={style}>
-      <label>{label}</label>
+      <label>
+        {label}
+        {required && (
+          <span className="req" aria-hidden>
+            {" "}*
+          </span>
+        )}
+      </label>
       {children}
       {hint && <small className="field-hint">{hint}</small>}
     </div>
@@ -45,6 +55,15 @@ export function Select({ options, ...props }: SelectHTMLAttributes<HTMLSelectEle
       </select>
       <Icon name="chevronDown" size={16} className="select-caret" />
     </div>
+  );
+}
+
+/** Explains the mandatory marker; place it once in any form that uses <Field required>. */
+export function RequiredLegend() {
+  return (
+    <small className="req-legend">
+      <span className="req">*</span> indicates required field
+    </small>
   );
 }
 

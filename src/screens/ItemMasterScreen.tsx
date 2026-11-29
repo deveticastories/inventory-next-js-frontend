@@ -16,6 +16,7 @@ import { createPurchaseEntry, getAllPurchaseEntries } from "@/services/PurchaseS
 import { getAllVendors } from "@/services/VendorServices";
 import { vendorName } from "@/utils/Display";
 import { fmtDate, inr, num, sum, today } from "@/utils/Format";
+import { cleanProductName, PRODUCT_NAME_MAX, productNameError } from "@/utils/Validation";
 
 type Item = { key: number; name: string; qty: number; rate: number };
 
@@ -35,10 +36,12 @@ export default function ItemMasterScreen() {
   const total = sum(items, (i) => i.qty * i.rate);
   // the server numbers invoices as count of entries + 1
   const invNo = `PUR-${String(purchases.length + 1).padStart(4, "0")}`;
+  const nameErr = productNameError(line.name);
 
   const addItem = () => {
     const n = line.name.trim(), qty = num(line.qty), r = num(line.rate);
     if (!n || qty <= 0 || r <= 0) return toast("Enter product, qty and rate", "error");
+    if (nameErr) return toast(nameErr, "error");
     if (!Number.isInteger(qty)) return toast("Purchase qty must be a whole number", "error");
     setItems([...items, { key: Date.now(), name: n, qty, rate: r }]);
     setLine({ name: "", qty: "", rate: "" });
@@ -83,7 +86,15 @@ export default function ItemMasterScreen() {
       <Card title="Product entry" icon="cart">
         <div className="row">
           <Field label="Product name">
-            <Input value={line.name} onChange={(e) => setLine({ ...line, name: e.target.value })} placeholder="e.g. Cotton Kurti" />
+            <Input
+              value={line.name}
+              onChange={(e) => setLine({ ...line, name: cleanProductName(e.target.value) })}
+              maxLength={PRODUCT_NAME_MAX}
+              placeholder="e.g. Cotton Kurti"
+              className={nameErr ? "input-error" : ""}
+              aria-invalid={!!nameErr}
+            />
+            {nameErr && <small className="field-error">{nameErr}</small>}
           </Field>
           <Field label="Purchase qty">
             <Input type="number" min={1} value={line.qty} onChange={(e) => setLine({ ...line, qty: e.target.value })} />

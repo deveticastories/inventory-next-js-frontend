@@ -13,11 +13,11 @@ import PageHeader from "@/components/PageHeader";
 import StatCard, { StatGrid } from "@/components/StatCard";
 import { useUI } from "@/components/UIProvider";
 import { useApi } from "@/hooks/useApi";
-import { setSettings } from "@/hooks/useSettings";
+import { setSettings, useSettings } from "@/hooks/useSettings";
 import { useSubmit } from "@/hooks/useSubmit";
 import { getLatestPackingList, getTransitDetails, transferStylesToUae } from "@/services/PackingServices";
 import { updateSettings } from "@/services/SettingsServices";
-import type { TransitDetails } from "@/types";
+import type { Settings, TransitDetails } from "@/types";
 import { aed, inr, num } from "@/utils/Format";
 
 /** Transit works on the latest packing list. */
@@ -28,20 +28,25 @@ async function loadTransit(): Promise<TransitDetails | null> {
 
 export default function TransitScreen() {
   const q = useApi(loadTransit);
+  const settings = useSettings();
   if (q.data === undefined) return <LoadState error={q.error} onRetry={q.reload} />;
-  return <Transit transit={q.data} reload={q.reload} />;
+  // Without a packing list the saved rates come from settings, which may arrive later — remount once they do.
+  const rates = q.data ?? settings;
+  return <Transit key={rates ? "rates" : "none"} transit={q.data} rates={rates} reload={q.reload} />;
 }
 
-function Transit({ transit: c, reload }: { transit: TransitDetails | null; reload: () => void }) {
+function Transit({ transit: c, rates, reload }: { transit: TransitDetails | null; rates: Settings | null; reload: () => void }) {
   const { toast, confirm } = useUI();
   const { busy, run } = useSubmit();
-  const [ex, setEx] = useState("0");
-  const [profit, setProfit] = useState("0");
+  // Start from the saved rates so the form shows what the table is calculated with.
+  const [ex, setEx] = useState(rates ? String(rates.exchangeRate) : "");
+  const [profit, setProfit] = useState(rates ? String(rates.profitPercent) : "");
   const [sel, setSel] = useState<string[]>([]);
 
   const saveRates = () => {
     const e = num(ex), p = num(profit);
     if (e <= 0) return toast("Enter a valid exchange rate", "error");
+    if (!profit.trim() || p < 0) return toast("Profit % must be 0 or more", "error");
     run(async () => {
       setSettings(await updateSettings({ exchangeRate: e, profitPercent: p }));
       toast("Rates saved");
@@ -77,7 +82,7 @@ function Transit({ transit: c, reload }: { transit: TransitDetails | null; reloa
             <Input type="number" step="0.01" value={ex} onChange={(e) => setEx(e.target.value)} />
           </Field>
           <Field label="Profit %">
-            <Input type="number" step="0.1" value={profit} onChange={(e) => setProfit(e.target.value)} />
+            <Input type="number" min={0} step="0.1" value={profit} onChange={(e) => setProfit(e.target.value)} />
           </Field>
           <Button icon="check" onClick={saveRates} disabled={busy}>
             Save rates
@@ -112,6 +117,7 @@ function Transit({ transit: c, reload }: { transit: TransitDetails | null; reloa
                 "Qty",
                 "Expense rec. (AED)",
                 "Updated unit rate (AED)",
+                `Selling price (AED, +${c.profitPercent}%)`,
                 "Status",
               ]}
               rowKeys={c.styles.map((s) => s._id)}
@@ -130,6 +136,7 @@ function Transit({ transit: c, reload }: { transit: TransitDetails | null; reloa
                 s.qty,
                 aed(s.expenseRecAED),
                 <span key="u" className="amount">{aed(s.updatedUnitRateAED)}</span>,
+                <span key="sp" className="amount ok">{aed(s.sellingPriceAED)}</span>,
                 s.moved ? <Badge key="st" tone="ok">In UAE store</Badge> : <Badge key="st" tone="warn">Pending</Badge>,
               ])}
             />

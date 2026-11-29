@@ -28,17 +28,23 @@ export default function PurchaseDataScreen() {
 
   if (!q.data) return <LoadState error={q.error} onRetry={q.reload} />;
   const data = qc.data && qc.data.purchaseEntry._id === p?._id ? qc.data : null;
+  const t = totals.data;
+  // Vendors are owed the post-QC payable. The API's totalBalanceAmount sums every voucher's running balance and
+  // skips invoices with no payments yet, so derive the balance from payable − paid instead.
+  const balance = t ? Math.max(0, t.payableAfterQC - t.totalPaidAmount) : 0;
 
   return (
     <>
       <PageHeader eyebrow="Purchase" title="Purchase Data" subtitle="Approved vs damaged items and payable amount after QC" />
-      {totals.data && (
+      {t && (
         <StatGrid>
-          <StatCard label="Total purchase qty" value={totals.data.totalProductQtyBeforeQualityCheck} icon="box" tone="info" />
-          <StatCard label="Total damage qty" value={totals.data.totalDamagedQty} icon="alert" tone="danger" />
-          <StatCard label="Total amount" value={totals.data.totalIncludingGSTBeforeQualityCheck} format={inr} icon="rupee" tone="primary" />
-          <StatCard label="Total paid amount" value={totals.data.totalPaidAmount} format={inr} icon="wallet" tone="success" />
-          <StatCard label="Total balance" value={totals.data.totalBalanceAmount} format={inr} icon="clock" tone="warning" />
+          <StatCard label="Total purchase qty" value={t.totalProductQtyBeforeQualityCheck} icon="box" tone="info" />
+          <StatCard label="Total damage qty" value={t.totalDamagedQty} icon="alert" tone="danger" />
+          <StatCard label="Available qty after QC" value={t.availableQtyAfterQC} icon="layers" tone="info" />
+          <StatCard label="Total amount" value={t.totalIncludingGSTBeforeQualityCheck} format={inr} icon="rupee" tone="primary" />
+          <StatCard label="Payable after QC" value={t.payableAfterQC} format={inr} icon="rupee" tone="primary" />
+          <StatCard label="Total paid amount" value={t.totalPaidAmount} format={inr} icon="wallet" tone="success" />
+          <StatCard label="Total balance" value={balance} format={inr} icon="clock" tone="warning" />
         </StatGrid>
       )}
       <Card title="Select invoice" icon="search">

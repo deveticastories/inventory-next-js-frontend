@@ -6,7 +6,7 @@ import Button from "@/components/Button";
 import Card from "@/components/Card";
 import Combo from "@/components/Combo";
 import DataTable from "@/components/DataTable";
-import { Field, Input } from "@/components/Field";
+import { Field, Input, RequiredLegend } from "@/components/Field";
 import LoadState from "@/components/LoadState";
 import Notice from "@/components/Notice";
 import PageHeader from "@/components/PageHeader";
@@ -18,6 +18,7 @@ import { getQualityCheckByPurchase, submitQualityCheck } from "@/services/Qualit
 import type { QualityCheck } from "@/types";
 import { purchaseOptions, staffName, vendorName } from "@/utils/Display";
 import { num } from "@/utils/Format";
+import { NAME_INVALID_CHARS, nameError } from "@/utils/Validation";
 
 export default function QualityCheckScreen() {
   const { toast, confirm } = useUI();
@@ -28,6 +29,8 @@ export default function QualityCheckScreen() {
   // rows are confirmed one by one here, then sent to the server together
   const [locked, setLocked] = useState<string[]>([]);
   const [checkedByName, setCheckedByName] = useState("");
+  // a blank "Checked by" is only flagged once the user tries to submit
+  const [triedFinal, setTriedFinal] = useState(false);
 
   const p = q.data?.find((x) => x._id === inv);
   const done = p?.qcStatus === "Done";
@@ -42,6 +45,7 @@ export default function QualityCheckScreen() {
     setDamage({});
     setLocked([]);
     setCheckedByName("");
+    setTriedFinal(false);
   };
 
   const damageOf = (id: string) => {
@@ -65,9 +69,11 @@ export default function QualityCheckScreen() {
   };
 
   const final = () => {
+    setTriedFinal(true);
     if (p!.products.some((i) => !locked.includes(i._id))) return toast("Submit every product row first", "error");
     const by = checkedByName.trim();
-    if (!by) return toast('Enter "Checked by"', "error");
+    const err = nameError(by, "Checked by");
+    if (err) return toast(err, "error");
     confirm("Complete quality check? Stock and vendor payable will be updated.", () =>
       run(async () => {
         await submitQualityCheck({
@@ -83,6 +89,7 @@ export default function QualityCheckScreen() {
 
   const lockedCount = done ? (p?.products.length ?? 0) : locked.length;
   const checkedBy = done ? qcData?.checkedByName || staffName(qcData?.checkedBy) : checkedByName;
+  const checkedByErr = !done && (triedFinal || checkedByName.trim()) ? nameError(checkedByName, "Checked by") : null;
 
   return (
     <>
@@ -138,17 +145,23 @@ export default function QualityCheckScreen() {
             })}
           />
           <div className="actions">
-            <Field label="Checked by" style={{ width: 300 }}>
+            <Field label="Checked by" required={!done} style={{ width: 300 }}>
               <Input
                 value={checkedBy}
                 disabled={done}
                 placeholder="Name of the person who checked"
-                onChange={(e) => setCheckedByName(e.target.value)}
+                onChange={(e) => setCheckedByName(e.target.value.replace(NAME_INVALID_CHARS, ""))}
+                className={checkedByErr ? "input-error" : ""}
+                aria-invalid={!!checkedByErr}
+                aria-required
               />
+              {checkedByErr && <small className="field-error">{checkedByErr}</small>}
             </Field>
-            <Button variant="success" icon="shield" disabled={done || busy} onClick={final} style={{ alignSelf: "flex-end" }}>
+            {/* Top-aligned past the 24px label so an error under the input doesn't push the button down. */}
+            <Button variant="success" icon="shield" disabled={done || busy} onClick={final} style={{ alignSelf: "flex-start", marginTop: 24 }}>
               Submit quality check
             </Button>
+            {!done && <RequiredLegend />}
           </div>
         </Card>
       )}

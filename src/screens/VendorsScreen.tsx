@@ -5,19 +5,50 @@ import Badge from "@/components/Badge";
 import Button from "@/components/Button";
 import Card from "@/components/Card";
 import DataTable from "@/components/DataTable";
-import { Field, Input } from "@/components/Field";
+import { Field, Input, RequiredLegend } from "@/components/Field";
 import Icon from "@/components/Icon";
 import InfoItem from "@/components/InfoItem";
 import LoadState from "@/components/LoadState";
 import PageHeader from "@/components/PageHeader";
+import PhoneInput from "@/components/PhoneInput";
 import { useUI } from "@/components/UIProvider";
 import { useApi } from "@/hooks/useApi";
 import { useSubmit } from "@/hooks/useSubmit";
 import { createVendor, getAllVendors, getVendorDetails } from "@/services/VendorServices";
+import type { Vendor } from "@/types";
 import { BAL_EPS, fmtDate, initials, inr } from "@/utils/Format";
-import { NAME_INVALID_CHARS, nameError } from "@/utils/Validation";
+import {
+  ACCOUNT_NO_MAX,
+  accountNoError,
+  BANK_NAME_INVALID_CHARS,
+  BANK_NAME_MAX,
+  bankNameError,
+  fullPhone,
+  ifscError,
+  NAME_INVALID_CHARS,
+  nameError,
+  type PhoneCountry,
+  phoneError,
+  samePhone,
+} from "@/utils/Validation";
 
-const EMPTY = { name: "", contact: "", bank: "", acc: "", ifsc: "" };
+const EMPTY = { name: "", cc: "IN" as PhoneCountry, contact: "", bank: "", acc: "", ifsc: "" };
+
+const norm = (s?: string) => (s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
+/** Existing vendors clashing with the form's name, contact or account no. Older contacts may lack a dial code. */
+const duplicates = (vendors: Vendor[], f: typeof EMPTY) => {
+  const name = norm(f.name);
+  const acc = norm(f.acc);
+  const byName = name ? vendors.find((v) => norm(v.vendorName) === name) : undefined;
+  const byContact = vendors.find((v) => samePhone(v.contactNo, f.contact, f.cc));
+  const byAcc = acc ? vendors.find((v) => norm(v.accountNo) === acc) : undefined;
+  return {
+    name: byName ? `Vendor "${byName.vendorName}" already exists` : null,
+    contact: byContact ? `Contact no is already used by vendor "${byContact.vendorName}"` : null,
+    acc: byAcc ? `Account no is already used by vendor "${byAcc.vendorName}"` : null,
+  };
+};
 
 export default function VendorsScreen() {
   const { toast } = useUI();
@@ -26,12 +57,16 @@ export default function VendorsScreen() {
   const [creating, setCreating] = useState(false);
   const [f, setF] = useState(EMPTY);
   const [detail, setDetail] = useState<string | null>(null);
-  const set = (k: keyof typeof EMPTY) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   if (detail) return <VendorDetail id={detail} onBack={() => setDetail(null)} />;
   if (!q.data) return <LoadState error={q.error} onRetry={q.reload} />;
   const vendors = q.data;
-  const nameErr = f.name.trim() ? nameError(f.name, "Vendor name") : null;
+  const dup = duplicates(vendors, f);
+  const nameErr = (f.name.trim() ? nameError(f.name, "Vendor name") : null) ?? dup.name;
+  const contactErr = phoneError(f.contact, f.cc, "Contact no") ?? dup.contact;
+  const bankErr = bankNameError(f.bank);
+  const accErr = accountNoError(f.acc) ?? dup.acc;
+  const ifscErr = ifscError(f.ifsc);
   const openForm = (open: boolean) => {
     setF(EMPTY);
     setCreating(open);
@@ -39,11 +74,13 @@ export default function VendorsScreen() {
 
   const save = () => {
     const v = Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.trim()])) as typeof EMPTY;
-    const err = nameError(v.name, "Vendor name");
+    const err = nameError(v.name, "Vendor name") ?? nameErr;
     if (err) return toast(err, "error");
+    const fieldErr = contactErr ?? bankErr ?? accErr ?? ifscErr;
+    if (fieldErr) return toast(fieldErr, "error");
     run(async () => {
       // Only vendor name is mandatory; the API still expects the other fields as (possibly empty) strings.
-      await createVendor({ vendorName: v.name, contactNo: v.contact, bankName: v.bank, accountNo: v.acc, ifsc: v.ifsc });
+      await createVendor({ vendorName: v.name, contactNo: fullPhone(v.contact, v.cc), bankName: v.bank, accountNo: v.acc, ifsc: v.ifsc });
       openForm(false);
       toast("Vendor saved");
       q.reload();
@@ -67,26 +104,52 @@ export default function VendorsScreen() {
       {creating && (
         <Card title="Add vendor" icon="plus">
           <div className="grid">
-            <Field label="Vendor name *">
+            <Field label="Vendor name" required>
               <Input
                 value={f.name}
                 onChange={(e) => setF({ ...f, name: e.target.value.replace(NAME_INVALID_CHARS, "") })}
                 className={nameErr ? "input-error" : ""}
                 aria-invalid={!!nameErr}
+                aria-required
               />
               {nameErr && <small className="field-error">{nameErr}</small>}
             </Field>
             <Field label="Contact no">
-              <Input value={f.contact} onChange={set("contact")} inputMode="tel" />
+              <PhoneInput country={f.cc} value={f.contact} onChange={(cc, contact) => setF({ ...f, cc, contact })} error={contactErr} />
             </Field>
             <Field label="Bank name">
-              <Input value={f.bank} onChange={set("bank")} />
+              <Input
+                value={f.bank}
+                onChange={(e) => setF({ ...f, bank: e.target.value.replace(BANK_NAME_INVALID_CHARS, "") })}
+                maxLength={BANK_NAME_MAX}
+                placeholder="e.g. State Bank of India"
+                className={bankErr ? "input-error" : ""}
+                aria-invalid={!!bankErr}
+              />
+              {bankErr && <small className="field-error">{bankErr}</small>}
             </Field>
             <Field label="Account no">
-              <Input value={f.acc} onChange={set("acc")} />
+              <Input
+                value={f.acc}
+                onChange={(e) => setF({ ...f, acc: e.target.value.replace(/\D/g, "") })}
+                maxLength={ACCOUNT_NO_MAX}
+                inputMode="numeric"
+                placeholder="9–18 digits"
+                className={accErr ? "input-error" : ""}
+                aria-invalid={!!accErr}
+              />
+              {accErr && <small className="field-error">{accErr}</small>}
             </Field>
             <Field label="IFSC">
-              <Input value={f.ifsc} onChange={set("ifsc")} />
+              <Input
+                value={f.ifsc}
+                onChange={(e) => setF({ ...f, ifsc: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })}
+                maxLength={11}
+                placeholder="e.g. HDFC0001234"
+                className={ifscErr ? "input-error" : ""}
+                aria-invalid={!!ifscErr}
+              />
+              {ifscErr && <small className="field-error">{ifscErr}</small>}
             </Field>
           </div>
           <div className="actions">
@@ -96,6 +159,7 @@ export default function VendorsScreen() {
             <Button variant="ghost" onClick={() => openForm(false)} disabled={busy}>
               Cancel
             </Button>
+            <RequiredLegend />
           </div>
         </Card>
       )}
@@ -112,7 +176,10 @@ export default function VendorsScreen() {
                 {v.vendorName}
               </button>,
               v.contactNo || "—",
-              `${v.bankName || "—"} · ${v.accountNo || "—"}`,
+              // Older records can hold very long values; clip them so the row keeps its shape (full text on hover).
+              <span key="b" className="cell-clip" title={`${v.bankName || "—"} · ${v.accountNo || "—"}`}>
+                {v.bankName || "—"} · {v.accountNo || "—"}
+              </span>,
               <span key="o" className={`amount ${out > BAL_EPS ? "bad" : "ok"}`}>
                 {inr(out)}
               </span>,

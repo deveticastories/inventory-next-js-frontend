@@ -30,7 +30,8 @@ export default function Sidebar({ open, onNavigate }: { open: boolean; onNavigat
           <div key={g.title} className="nav-group">
             <div className="nav-title">{g.title}</div>
             {g.items.map((i) => {
-              const on = i.href === "/" ? path === "/" : path.startsWith(i.href);
+              // Match whole path segments so "/purchase-data" does not also light up "/purchase".
+              const on = i.href === "/" ? path === "/" : path === i.href || path.startsWith(i.href + "/");
               return (
                 <Link key={i.href} href={i.href} className={`nav-item ${on ? "on" : ""}`} onClick={onNavigate}>
                   <Icon name={i.icon} size={17} />

@@ -6,7 +6,7 @@ import Button from "@/components/Button";
 import Card from "@/components/Card";
 import Combo from "@/components/Combo";
 import DataTable from "@/components/DataTable";
-import { Field, Input, Value } from "@/components/Field";
+import { Field, Input, RequiredLegend, Value } from "@/components/Field";
 import LoadState from "@/components/LoadState";
 import PageHeader from "@/components/PageHeader";
 import { useUI } from "@/components/UIProvider";
@@ -17,6 +17,7 @@ import { createPackingList, getAllPackingLists, getPackableProducts, getPackable
 import type { PackingList, PackingVendorAvailability } from "@/types";
 import { downloadExcel } from "@/utils/Excel";
 import { fmtDate, inr, nextCode, num, sum, today } from "@/utils/Format";
+import { cleanStyleNo, salaryError, STYLE_NO_MAX, styleNoError } from "@/utils/Validation";
 
 type Staged = { style: string; product: string; vendor: string; vendorName: string; qty: number };
 
@@ -76,6 +77,8 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
   const { busy, run } = useSubmit();
   const [date, setDate] = useState(today);
   const [salary, setSalary] = useState("");
+  // a blank salary is only flagged once the user tries to create the list
+  const [triedCreate, setTriedCreate] = useState(false);
   const [exp, setExp] = useState<string[]>([]);
   const [lines, setLines] = useState<Staged[]>([]);
   const [style, setStyle] = useState("");
@@ -93,7 +96,11 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
   const staged = (n: string, v: string) => sum(lines.filter((l) => l.product === n && l.vendor === v), (l) => l.qty);
   const stock = vendors.find((v) => v.vendor._id === ven);
   const avail = prod && stock ? stock.availableQty - staged(prod, ven) : null;
-  const usedStyles = new Set(lists.flatMap((p) => p.styles.map((s) => s.styleNo)));
+  // Older style nos may be lowercase; compare uppercased so "st-201" and "ST-201" clash.
+  const usedStyles = new Set([...lists.flatMap((p) => p.styles.map((s) => s.styleNo)), ...lines.map((l) => l.style)].map((s) => s.toUpperCase()));
+  const styleErr = styleNoError(style) ?? (usedStyles.has(style.trim()) ? `Style no ${style.trim()} is already used` : null);
+  // Salary feeds the Transit costing ("salary + selected" expenses), so a silent ₹0 would skew it.
+  const salaryErr = triedCreate || salary ? salaryError(salary) : null;
   const packingId = nextCode("PK-", lists.map((l) => l.packingId));
 
   const exportExcel = () => {
@@ -112,8 +119,8 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
   const add = () => {
     const st = style.trim(), q = num(qty);
     if (!st || !prod || !ven || q <= 0) return toast("Fill style, product, vendor and qty", "error");
+    if (styleErr) return toast(styleErr, "error");
     if (!Number.isInteger(q)) return toast("Qty must be a whole number", "error");
-    if (lines.some((l) => l.style === st) || usedStyles.has(st)) return toast("Style no already used", "error");
     if (q > (avail ?? 0)) return toast(`Only ${avail} available`, "error");
     setLines([...lines, { style: st, product: prod, vendor: ven, vendorName: stock!.vendor.vendorName, qty: q }]);
     setStyle("");
@@ -121,6 +128,9 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
   };
 
   const create = () => {
+    setTriedCreate(true);
+    const err = salaryError(salary);
+    if (err) return toast(err, "error");
     if (!lines.length) return toast("Add at least one style", "error");
     run(async () => {
       const pk = await createPackingList({
@@ -144,8 +154,21 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
           <Field label="Packing date">
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
-          <Field label="Salary (₹)">
-            <Input type="number" min={0} value={salary} onChange={(e) => setSalary(e.target.value)} />
+          <Field label="Salary (₹)" required>
+            <Input
+              type="number"
+              min={1}
+              step="0.01"
+              inputMode="decimal"
+              placeholder="e.g. 1500"
+              value={salary}
+              onChange={(e) => setSalary(e.target.value)}
+              onKeyDown={(e) => ["e", "E", "+", "-"].includes(e.key) && e.preventDefault()}
+              className={salaryErr ? "input-error" : ""}
+              aria-invalid={!!salaryErr}
+              aria-required
+            />
+            {salaryErr && <small className="field-error">{salaryErr}</small>}
           </Field>
         </div>
       </Card>
@@ -188,7 +211,15 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
       >
         <div className="row">
           <Field label="Style no">
-            <Input value={style} onChange={(e) => setStyle(e.target.value)} placeholder="e.g. ST-201" />
+            <Input
+              value={style}
+              onChange={(e) => setStyle(cleanStyleNo(e.target.value))}
+              maxLength={STYLE_NO_MAX}
+              placeholder="e.g. ST-201"
+              className={styleErr ? "input-error" : ""}
+              aria-invalid={!!styleErr}
+            />
+            {styleErr && <small className="field-error">{styleErr}</small>}
           </Field>
           <Field label="Product name">
             <Combo
@@ -244,6 +275,7 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
           <Button variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
+          <RequiredLegend />
         </div>
       </Card>
     </>
