@@ -247,12 +247,13 @@ function VendorDetail({ id, onBack }: { id: string; onBack: () => void }) {
 
       <Card title="Payment history" icon="clock">
         <DataTable
-          head={["Date", "Entry", "Reference", "Payable (+)", "Paid (−)", "Running outstanding"]}
+          head={["Date", "Entry", "Reference", "Payable (+)", "Discount (−)", "Paid (−)", "Running outstanding"]}
           rows={paymentHistory.map((l) => [
             fmtDate(l.date),
             <Badge key="t" tone={l.payable ? "warn" : "ok"}>{l.type}</Badge>,
             <span key="r" className="mono">{l.reference}</span>,
             l.payable ? inr(l.payable) : "",
+            l.discount ? inr(l.discount) : "",
             l.paid ? inr(l.paid) : "",
             <span key="run" className="amount">{inr(l.runningOutstanding)}</span>,
           ])}

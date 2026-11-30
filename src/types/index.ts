@@ -70,6 +70,7 @@ export interface VendorLedgerEntry {
   reference: string;
   payable: number;
   paid: number;
+  discount?: number;
   runningOutstanding: number;
 }
 
@@ -369,6 +370,8 @@ export interface PaymentEntry {
   purchaseInvoice: (Omit<PurchaseEntry, "vendor"> & { vendor: Vendor | null }) | string;
   vendor: string;
   payableAmount: number;
+  /** Deducted from the payable before paying. */
+  discount?: number;
   paidAmount: number;
   balanceAmount: number;
 }

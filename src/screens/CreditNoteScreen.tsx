@@ -96,7 +96,7 @@ export default function CreditNoteScreen() {
 
     const summary: [string, number][] = [
       ["Opening balance", opening],
-      ["Funds added", fundsAdded],
+      ["Total entry amount", fundsAdded],
       ["Total expenses", totalExpenses],
       ["Available balance", balance],
       ["Closing balance", balance],
@@ -133,6 +133,14 @@ export default function CreditNoteScreen() {
       </Card>
 
       <StatGrid wide>
+        <StatCard
+          label="Total entry amount"
+          value={fundsAdded}
+          format={inr}
+          icon="rupee"
+          tone="success"
+          hint={`${monthFunds.length} fund ${monthFunds.length === 1 ? "entry" : "entries"} in ${period}`}
+        />
         <StatCard label="Total expenses" value={totalExpenses} format={inr} icon="wallet" tone="danger" hint={`${monthExpenses.length} expenses in ${period}`} />
         <StatCard
           label="Balance"
@@ -171,7 +179,7 @@ export default function CreditNoteScreen() {
             </div>,
           ])}
         />
-        <Totals items={[["Opening balance", inr(opening)], ["Funds added", inr(fundsAdded)], ["Closing balance", inr(balance)]]} />
+        <Totals items={[["Opening balance", inr(opening)], ["Total entry amount", inr(fundsAdded)], ["Closing balance", inr(balance)]]} />
         {selected !== monthIndex() && (
           <div style={{ marginTop: 12 }}>
             <Badge tone="neutral" dot={false}>New funds are booked into the current month</Badge>

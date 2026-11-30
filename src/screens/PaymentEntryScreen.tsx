@@ -68,7 +68,7 @@ export default function PaymentEntryScreen() {
               ["out", "Outstanding purchase invoices"],
               ["vendor", "Sort: Vendor name"],
             ]}
-            head={["Paid date", "Voucher no", "Purchase invoice no", "Purchase invoice date", "Vendor name", "Payable amount", "Paid amount", "Balance amount", "Action"]}
+            head={["Paid date", "Voucher no", "Purchase invoice no", "Purchase invoice date", "Vendor name", "Payable amount", "Discount", "Paid amount", "Balance amount", "Action"]}
             rowKeys={q.data.map((x) => x._id)}
             rows={q.data.map((x) => {
               const inv = invoiceOf(x);
@@ -79,6 +79,7 @@ export default function PaymentEntryScreen() {
                 fmtDate(inv?.purchaseDate),
                 <b key="n">{vendorName(inv?.vendor)}</b>,
                 inr(x.payableAmount),
+                inr(x.discount ?? 0),
                 <span key="p" className="amount ok">{inr(x.paidAmount)}</span>,
                 <span key="b" className="amount">{inr(x.balanceAmount)}</span>,
                 <Button key="e" size="sm" variant="ghost" onClick={() => setEditing(x)}>
@@ -93,36 +94,42 @@ export default function PaymentEntryScreen() {
   );
 }
 
-type Voucher = { no: string; date: string; inv: string; vendor: string; payable: number; paid: number; balance: number };
+type Voucher = { no: string; date: string; inv: string; vendor: string; payable: number; discount: number; paid: number; balance: number };
 
 function PaymentForm({ nextNo, onSaved, onClose }: { nextNo: string; onSaved: () => void; onClose: () => void }) {
   const { toast } = useUI();
   const { busy, run } = useSubmit();
   const q = useApi(getPayableInvoices);
   const [inv, setInv] = useState("");
+  const [discount, setDiscount] = useState("");
   const [amount, setAmount] = useState("");
   const [paidDate, setPaidDate] = useState(today);
   const [last, setLast] = useState<Voucher | null>(null);
   const p = q.data?.find((x) => x._id === inv);
   const due = p?.balanceAmount ?? 0;
+  const afterDiscount = due - num(discount);
 
   const save = () => {
+    const d = num(discount);
     const a = num(amount);
     if (!p) return toast("Select an invoice", "error");
-    if (a <= 0 || a > due + 0.01) return toast(`Paid amount must be 0 – ${nf(due)}`, "error");
+    if (d < 0 || d > due + 0.01) return toast(`Discount amount must be 0 – ${nf(due)}`, "error");
+    if (a <= 0 || a > afterDiscount + 0.01) return toast(`Paid amount must be 0 – ${nf(afterDiscount)}`, "error");
     if (!paidDate) return toast("Pick the paid date", "error");
     run(async () => {
-      const x = await createPayment({ purchaseInvoice: p._id, paidAmount: a, paymentDate: paidDate });
+      const x = await createPayment({ purchaseInvoice: p._id, discount: d, paidAmount: a, paymentDate: paidDate });
       setLast({
         no: x.paymentVoucherNo,
         date: x.paymentDate ?? paidDate,
         inv: p.invoiceNo,
         vendor: vendorName(p.vendor),
         payable: x.payableAmount,
+        discount: x.discount ?? d,
         paid: x.paidAmount,
         balance: x.balanceAmount,
       });
       setInv("");
+      setDiscount("");
       setAmount("");
       toast(`Payment saved — ${x.paymentVoucherNo}`);
       q.reload();
@@ -134,8 +141,19 @@ function PaymentForm({ nextNo, onSaved, onClose }: { nextNo: string; onSaved: ()
     if (!last) return toast("Save a voucher first", "error");
     const ok = printDoc(
       `Payment voucher ${last.no}`,
-      ["Date", "Invoice", "Vendor", "Payable", "Paid", "Balance"],
-      [[fmtDate(last.date), last.inv, last.vendor, inr(last.payable), inr(last.paid), inr(last.balance)]],
+      ["Date", "Invoice", "Vendor", "Payable", "Discount", "Payable after discount", "Paid", "Balance"],
+      [
+        [
+          fmtDate(last.date),
+          last.inv,
+          last.vendor,
+          inr(last.payable),
+          inr(last.discount),
+          inr(last.payable - last.discount),
+          inr(last.paid),
+          inr(last.balance),
+        ],
+      ],
     );
     if (!ok) toast("Couldn't open the print dialog", "error");
   };
@@ -165,6 +183,12 @@ function PaymentForm({ nextNo, onSaved, onClose }: { nextNo: string; onSaved: ()
         <Field label="Payable amount">
           <Value strong>{p ? inr(due) : "—"}</Value>
         </Field>
+        <Field label="Discount amount (₹)">
+          <Input type="number" min={0} step="0.01" value={discount} onChange={(e) => setDiscount(e.target.value)} />
+        </Field>
+        <Field label="Payable amount after discount">
+          <Value strong>{p ? inr(afterDiscount) : "—"}</Value>
+        </Field>
         <Field label="Paid date">
           <Input type="date" max={today()} value={paidDate} onChange={(e) => setPaidDate(e.target.value)} />
         </Field>
@@ -172,8 +196,8 @@ function PaymentForm({ nextNo, onSaved, onClose }: { nextNo: string; onSaved: ()
           <Input type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </Field>
         <Field label="Balance amount">
-          <Value strong tone={p && due - num(amount) > BAL_EPS ? "danger" : "success"}>
-            {p ? inr(due - num(amount)) : "—"}
+          <Value strong tone={p && afterDiscount - num(amount) > BAL_EPS ? "danger" : "success"}>
+            {p ? inr(afterDiscount - num(amount)) : "—"}
           </Value>
         </Field>
       </div>
