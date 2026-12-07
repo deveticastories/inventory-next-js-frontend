@@ -14,8 +14,8 @@ import { useApi } from "@/hooks/useApi";
 import { useSubmit } from "@/hooks/useSubmit";
 import { createExpense, getAllExpenses } from "@/services/ExpenseServices";
 import type { PayMode } from "@/types";
-import { fmtDate, inr, num, sum, today } from "@/utils/Format";
-import { cleanExpenseType, EXPENSE_TYPE_MAX, expenseTypeError } from "@/utils/Validation";
+import { fmtDate, inr, num, plural, sum, today } from "@/utils/Format";
+import { amountError, cleanExpenseType, EXPENSE_TYPE_MAX, expenseTypeError } from "@/utils/Validation";
 
 export default function ExpensesScreen() {
   const { toast } = useUI();
@@ -27,11 +27,16 @@ export default function ExpensesScreen() {
   if (!q.data) return <LoadState error={q.error} onRetry={q.reload} />;
   const expenses = q.data;
   const typeErr = expenseTypeError(f.type);
+  const amountErr = amountError(f.amount, { label: "Amount", fmt: inr });
 
   const save = () => {
     const amount = num(f.amount);
-    if (!f.date || !f.type.trim() || amount <= 0) return toast("Enter date, type and amount", "error");
+    // One specific message per problem, in the order the fields appear.
+    if (!f.date) return toast("Pick the expense date", "error");
+    if (!f.type.trim()) return toast("Enter the expense type", "error");
     if (typeErr) return toast(typeErr, "error");
+    if (!f.amount.trim()) return toast("Enter the amount", "error");
+    if (amountErr) return toast(amountErr, "error");
     run(async () => {
       await createExpense({ date: f.date, expenseType: f.type.trim(), paymentType: f.mode, amount, description: f.desc.trim() });
       setF({ ...f, type: "", amount: "", desc: "" });
@@ -61,7 +66,7 @@ export default function ExpensesScreen() {
       />
       <StatGrid>
         <StatCard label="Total booked" value={total} format={inr} icon="wallet" tone="primary" />
-        <StatCard label="Open (not attached)" value={sum(open, (e) => e.amount)} format={inr} icon="clock" tone="warning" hint={`${open.length} entries`} />
+        <StatCard label="Open (not attached)" value={sum(open, (e) => e.amount)} format={inr} icon="clock" tone="warning" hint={plural(open.length, "entry", "entries")} />
         <StatCard label="Attached to packing" value={total - sum(open, (e) => e.amount)} format={inr} icon="package" tone="success" />
       </StatGrid>
       {creating && (
@@ -84,15 +89,15 @@ export default function ExpensesScreen() {
             <Field label="Payment mode">
               <Select value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value as PayMode })} options={["Cash", "Upi", "Account"]} />
             </Field>
-            <Field label="Amount (₹)">
-              <Input type="number" min={0} step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
+            <Field label="Amount (₹)" error={amountErr}>
+              <Input type="number" min={0} step="0.01" value={f.amount} aria-invalid={!!amountErr} onChange={(e) => setF({ ...f, amount: e.target.value })} />
             </Field>
             <Field label="Description">
               <Input value={f.desc} onChange={(e) => setF({ ...f, desc: e.target.value })} onKeyDown={(e) => e.key === "Enter" && save()} />
             </Field>
           </div>
           <div className="actions">
-            <Button icon="check" onClick={save} disabled={busy}>
+            <Button icon="check" onClick={save} disabled={busy || !!typeErr || !!amountErr}>
               OK
             </Button>
             <Button variant="ghost" onClick={() => setCreating(false)}>

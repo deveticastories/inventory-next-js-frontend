@@ -20,6 +20,16 @@ import { cleanProductName, PRODUCT_NAME_MAX, productNameError } from "@/utils/Va
 
 type Item = { key: number; name: string; qty: number; rate: number };
 
+/** Inline error for the rate field ("" when valid or still empty): at least ₹0.01, at most 2 decimals. */
+const rateError = (raw: string) => {
+  const v = raw.trim();
+  if (!v) return "";
+  if (!/^\d*\.?\d+$/.test(v)) return "Enter a valid rate, e.g. 120.50.";
+  if (/\.\d{3,}$/.test(v)) return "Rate can have at most 2 decimals.";
+  if (Number(v) < 0.01) return "Rate must be at least ₹0.01.";
+  return "";
+};
+
 export default function ItemMasterScreen() {
   const { toast } = useUI();
   const { busy, run } = useSubmit();
@@ -37,11 +47,13 @@ export default function ItemMasterScreen() {
   // the server numbers invoices as count of entries + 1
   const invNo = `PUR-${String(purchases.length + 1).padStart(4, "0")}`;
   const nameErr = productNameError(line.name);
+  const rateErr = rateError(line.rate);
 
   const addItem = () => {
     const n = line.name.trim(), qty = num(line.qty), r = num(line.rate);
     if (!n || qty <= 0 || r <= 0) return toast("Enter product, qty and rate", "error");
     if (nameErr) return toast(nameErr, "error");
+    if (rateErr) return toast(rateErr, "error");
     if (!Number.isInteger(qty)) return toast("Purchase qty must be a whole number", "error");
     setItems([...items, { key: Date.now(), name: n, qty, rate: r }]);
     setLine({ name: "", qty: "", rate: "" });
@@ -102,12 +114,15 @@ export default function ItemMasterScreen() {
           <Field label="Purchase rate per pc (₹)">
             <Input
               type="number"
-              min={0}
+              min={0.01}
               step="0.01"
               value={line.rate}
+              className={rateErr ? "input-error" : ""}
+              aria-invalid={!!rateErr}
               onChange={(e) => setLine({ ...line, rate: e.target.value })}
               onKeyDown={(e) => e.key === "Enter" && addItem()}
             />
+            {rateErr && <small className="field-error">{rateErr}</small>}
           </Field>
           <Button icon="plus" onClick={addItem}>
             Add

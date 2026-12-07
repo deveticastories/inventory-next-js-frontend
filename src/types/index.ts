@@ -111,6 +111,9 @@ export interface StatementInvoice {
   netAmount: number;
   receivedAmount: number;
   balanceAmount: number;
+  /** Paid on the invoice itself, separate from receipt entries. */
+  paidAmount?: number;
+  refundDue?: number;
 }
 
 export interface CustomerStatement {
@@ -353,6 +356,8 @@ export interface Billing {
   netAmount: number;
   receivedAmount: number;
   balanceAmount: number;
+  /** Paid more than the net amount after returns — owed back to the customer. */
+  refundDue?: number;
   isPaid?: boolean;
   paidStatus?: BillingPaidStatus;
   /** Paid at billing time (separate from receipt entries). */
@@ -412,6 +417,7 @@ export interface Dashboard {
   stats: {
     vendorOutstanding: number;
     customerOutstanding: number;
+    customerRefundsDue?: number;
     indMainStockValue: number;
     uaeMainStockValue: number;
     netSales: number;
@@ -421,6 +427,7 @@ export interface Dashboard {
     purchaseInvoicesWaitingForQC: number;
     vendorsWithBalance: number;
     customerInvoicesWithBalance: number;
+    customerInvoicesWithRefundDue?: number;
     expensesNotAttachedToPackingList: number;
   };
 }
@@ -428,7 +435,8 @@ export interface Dashboard {
 export interface PurchaseReportRow extends Omit<PurchaseEntry, "vendor"> {
   vendor: Vendor | null;
   qualityCheck: { payableAfterQC: number; totalDamagedQty: number } | null;
-  payments: { paidAmount: number }[];
+  /** Payment vouchers against this invoice. */
+  paymentEntries: { paidAmount: number; discount?: number }[];
 }
 
 /** Grand totals the purchase-entry report returns alongside its rows. */

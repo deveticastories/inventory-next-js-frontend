@@ -15,7 +15,8 @@ import { useSubmit } from "@/hooks/useSubmit";
 import { createReceipt, getAllReceipts, getReceivableInvoices, updateReceipt } from "@/services/ReceiptServices";
 import type { ReceiptEntry } from "@/types";
 import { customerName } from "@/utils/Display";
-import { aed, BAL_EPS, fmtDate, isoDay, nextCode, nf, num, today } from "@/utils/Format";
+import { aed, BAL_EPS, fmtDate, isoDay, nextCode, num, today } from "@/utils/Format";
+import { amountError } from "@/utils/Validation";
 import { printDoc } from "@/utils/Print";
 
 type Sort = "all" | "paid" | "out" | "cust";
@@ -100,11 +101,17 @@ function ReceiptForm({ nextNo, onSaved, onClose }: { nextNo: string; onSaved: ()
   const [last, setLast] = useState<Slip | null>(null);
   const b = q.data?.find((x) => x._id === inv);
   const due = b?.balanceAmount ?? 0;
+  const balance = due - num(amount);
+  // Inline errors, shown as soon as a value is typed.
+  const amountErr = b ? amountError(amount, { label: "Received amount", max: due, fmt: aed }) : null;
+  const dateErr = b && paidDate && paidDate < isoDay(b.date) ? `Paid date cannot be before the invoice date (${fmtDate(b.date)})` : null;
+  const invalid = !!(amountErr || dateErr);
 
   const save = () => {
     const a = num(amount);
     if (!b) return toast("Select an invoice", "error");
-    if (a <= 0 || a > due + 0.01) return toast(`Received amount must be 0 – ${nf(due)}`, "error");
+    if (invalid) return toast(amountErr || dateErr!, "error");
+    if (!amount.trim()) return toast("Enter the received amount", "error");
     if (!paidDate) return toast("Pick the paid date", "error");
     run(async () => {
       const x = await createReceipt({ invoice: b._id, receivedAmount: a, receiptDate: paidDate });
@@ -160,20 +167,20 @@ function ReceiptForm({ nextNo, onSaved, onClose }: { nextNo: string; onSaved: ()
         <Field label="Receivable amount">
           <Value strong>{b ? aed(due) : "—"}</Value>
         </Field>
-        <Field label="Paid date">
-          <Input type="date" max={today()} value={paidDate} onChange={(e) => setPaidDate(e.target.value)} />
+        <Field label="Paid date" hint={b ? `On or after ${fmtDate(b.date)}` : undefined} error={dateErr}>
+          <Input type="date" min={isoDay(b?.date) || undefined} max={today()} value={paidDate} onChange={(e) => setPaidDate(e.target.value)} />
         </Field>
-        <Field label="Received amount (AED)">
-          <Input type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <Field label="Received amount (AED)" error={amountErr}>
+          <Input type="number" min={0} step="0.01" value={amount} aria-invalid={!!amountErr} onChange={(e) => setAmount(e.target.value)} />
         </Field>
-        <Field label="Balance amount">
-          <Value strong tone={b && due - num(amount) > BAL_EPS ? "danger" : "success"}>
-            {b ? aed(due - num(amount)) : "—"}
+        <Field label="Balance amount" error={b && balance < -0.005 ? "Balance cannot go below 0" : null}>
+          <Value strong tone={b && (balance > BAL_EPS || balance < -0.005) ? "danger" : "success"}>
+            {b ? aed(balance) : "—"}
           </Value>
         </Field>
       </div>
       <div className="actions">
-        <Button variant="success" icon="check" onClick={save} disabled={busy}>
+        <Button variant="success" icon="check" onClick={save} disabled={busy || invalid}>
           OK
         </Button>
         <Button variant="ghost" icon="download" onClick={download}>
@@ -195,11 +202,15 @@ function EditReceiptModal({ entry, onClose, onSaved }: { entry: ReceiptEntry; on
   const [amount, setAmount] = useState(String(entry.receivedAmount));
   // this receipt's amount can grow by whatever is still unpaid on the invoice
   const max = entry.receivedAmount + (entry.invoice?.balanceAmount ?? 0);
+  const minDate = isoDay(entry.invoice?.date);
+  const amountErr = amountError(amount, { label: "Received amount", max, fmt: aed });
+  const dateErr = minDate && paidDate && paidDate < minDate ? `Paid date cannot be before the invoice date (${fmtDate(entry.invoice?.date)})` : null;
 
   const save = () => {
     const a = num(amount);
     if (!paidDate) return toast("Pick the paid date", "error");
-    if (a <= 0 || a > max + 0.01) return toast(`Received amount must be 0 – ${nf(max)}`, "error");
+    if (dateErr || amountErr) return toast(dateErr || amountErr!, "error");
+    if (!amount.trim()) return toast("Enter the received amount", "error");
     const input: { receivedAmount?: number; receiptDate?: string } = {};
     if (Math.abs(a - entry.receivedAmount) > BAL_EPS) input.receivedAmount = a;
     if (paidDate !== origDate) input.receiptDate = paidDate;
@@ -222,18 +233,18 @@ function EditReceiptModal({ entry, onClose, onSaved }: { entry: ReceiptEntry; on
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="success" icon="check" onClick={save} loading={busy}>
+          <Button variant="success" icon="check" onClick={save} loading={busy} disabled={!!(amountErr || dateErr)}>
             {busy ? "Saving…" : "Save"}
           </Button>
         </>
       }
     >
       <div className="grid">
-        <Field label="Paid date">
-          <Input type="date" max={today()} value={paidDate} disabled={busy} onChange={(e) => setPaidDate(e.target.value)} />
+        <Field label="Paid date" hint={minDate ? `On or after ${fmtDate(entry.invoice?.date)}` : undefined} error={dateErr}>
+          <Input type="date" min={minDate || undefined} max={today()} value={paidDate} disabled={busy} onChange={(e) => setPaidDate(e.target.value)} />
         </Field>
-        <Field label="Received amount (AED)" hint={`Up to ${aed(max)}`}>
-          <Input type="number" min={0} step="0.01" value={amount} disabled={busy} onChange={(e) => setAmount(e.target.value)} />
+        <Field label="Received amount (AED)" hint={`Up to ${aed(max)}`} error={amountErr}>
+          <Input type="number" min={0} step="0.01" value={amount} disabled={busy} aria-invalid={!!amountErr} onChange={(e) => setAmount(e.target.value)} />
         </Field>
       </div>
     </Modal>

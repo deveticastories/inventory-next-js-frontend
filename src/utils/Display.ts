@@ -1,5 +1,5 @@
 import type { Billing, Customer, PurchaseEntry, Vendor } from "@/types";
-import { fmtDate } from "./Format";
+import { BAL_EPS, fmtDate } from "./Format";
 
 /* Populated-or-id references from the API → display names. */
 export const vendorName = (v: Vendor | { vendorName: string } | string | null | undefined) =>
@@ -15,6 +15,19 @@ export const customerName = (c: Customer | { name: string } | string | null | un
 /** Dropdown options for purchase invoices. */
 export const purchaseOptions = (purchases: PurchaseEntry[]) =>
   purchases.map((p) => ({ value: p._id, label: `${p.invoiceNo} — ${vendorName(p.vendor)} (${fmtDate(p.purchaseDate)})` }));
+
+/* Customer invoice payment position (amounts come from the API). */
+type Payable = { paidAmount?: number; receivedAmount: number; balanceAmount: number; refundDue?: number };
+
+/** Everything the customer has paid: on the invoice itself + receipt entries. */
+export const totalPaid = (b: Payable) => (b.paidAmount ?? 0) + b.receivedAmount;
+
+export type InvoiceStatus = "Refund due" | "Paid" | "Partial" | "Unpaid";
+
+export const invoiceStatus = (b: Payable): InvoiceStatus =>
+  (b.refundDue ?? 0) > 0.005 ? "Refund due" : totalPaid(b) <= 0 ? "Unpaid" : b.balanceAmount > BAL_EPS ? "Partial" : "Paid";
+
+export const INVOICE_STATUS_TONE = { "Refund due": "info", Paid: "ok", Partial: "warn", Unpaid: "neutral" } as const;
 
 /** Dropdown options for customer invoices. */
 export const billingOptions = (bills: Billing[]) =>

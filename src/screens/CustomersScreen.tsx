@@ -16,6 +16,7 @@ import { useSubmit } from "@/hooks/useSubmit";
 import { ApiError } from "@/services/ApiClient";
 import { getAllBillings } from "@/services/BillingServices";
 import { createCustomer, getAllCustomers, getCustomerStatement, type StatementFilter } from "@/services/CustomerServices";
+import { totalPaid } from "@/utils/Display";
 import { aed, BAL_EPS, fmtDate, initials } from "@/utils/Format";
 import { emailError, fullPhone, NAME_INVALID_CHARS, nameError, type PhoneCountry, phoneError, samePhone } from "@/utils/Validation";
 
@@ -36,7 +37,10 @@ export default function CustomersScreen() {
   if (detail) return <CustomerDetail id={detail} onBack={() => setDetail(null)} />;
   if (!q.data) return <LoadState error={q.error} onRetry={q.reload} />;
   const customers = q.data;
-  const nameErr = f.name.trim() ? nameError(f.name, "Customer name") : null;
+  // Same name ignoring case and extra spaces, as vendors do ("QA-TEST Customer" = "qa-test customer").
+  const norm = (s?: string) => (s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  const sameName = f.name.trim() ? customers.find((c) => norm(c.name) === norm(f.name)) : undefined;
+  const nameErr = f.name.trim() ? (nameError(f.name, "Customer name") ?? (sameName ? `Customer "${sameName.name}" already exists` : null)) : null;
   const sameContact = customers.find((c) => samePhone(c.contactNo, f.contact, f.cc));
   const contactErr =
     phoneError(f.contact, f.cc, "Contact no") ?? (sameContact ? `Contact no is already used by customer "${sameContact.name}"` : null);
@@ -53,7 +57,7 @@ export default function CustomersScreen() {
 
   const save = () => {
     const c = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim()])) as typeof EMPTY;
-    const err = nameError(c.name, "Customer name");
+    const err = nameError(c.name, "Customer name") ?? nameErr;
     if (err) return toast(err, "error");
     if (contactErr) return toast(contactErr, "error");
     if (waErr) return toast(waErr, "error");
@@ -124,7 +128,7 @@ export default function CustomersScreen() {
             </Field>
           </div>
           <div className="actions">
-            <Button icon="check" onClick={save} disabled={busy}>
+            <Button icon="check" onClick={save} disabled={busy || !!(nameErr || contactErr || waErr || emailErr)}>
               Save
             </Button>
             <Button
@@ -204,14 +208,15 @@ function CustomerDetail({ id, onBack }: { id: string; onBack: () => void }) {
             ["paid", "Show: Paid invoices"],
             ["out", "Show: Outstanding invoices"],
           ]}
-          head={["Invoice no", "Invoice date", "Invoice amount", "Received amount", "Balance amount"]}
+          head={["Invoice no", "Invoice date", "Invoice amount", "Received amount", "Balance amount", "Refund due"]}
           rowKeys={invoices.map((b) => b._id)}
           rows={invoices.map((b) => [
             <span key="n" className="mono">{b.invoiceNo}</span>,
             fmtDate(b.date),
             aed(b.netAmount),
-            aed(b.receivedAmount),
+            aed(totalPaid(b)),
             <span key="b" className="amount">{aed(b.balanceAmount)}</span>,
+            (b.refundDue ?? 0) > 0 ? <b key="r">{aed(b.refundDue ?? 0)}</b> : "—",
           ])}
         />
       </Card>

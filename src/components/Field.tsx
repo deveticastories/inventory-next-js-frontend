@@ -8,17 +8,20 @@ export function Field({
   children,
   style,
   hint,
+  error,
   required,
 }: {
   label: string;
   children: ReactNode;
   style?: CSSProperties;
   hint?: string;
+  /** Inline validation message; turns the field red and replaces the hint. */
+  error?: string | null;
   /** Shows the mandatory marker; pair the form with <RequiredLegend />. */
   required?: boolean;
 }) {
   return (
-    <div className="field" style={style}>
+    <div className={`field ${error ? "field-invalid" : ""}`} style={style}>
       <label>
         {label}
         {required && (
@@ -28,7 +31,7 @@ export function Field({
         )}
       </label>
       {children}
-      {hint && <small className="field-hint">{hint}</small>}
+      {error ? <small className="field-error">{error}</small> : hint && <small className="field-hint">{hint}</small>}
     </div>
   );
 }

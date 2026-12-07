@@ -15,7 +15,8 @@ import { useSubmit } from "@/hooks/useSubmit";
 import { createPayment, getAllPayments, getPayableInvoices, updatePayment } from "@/services/PaymentServices";
 import type { PaymentEntry } from "@/types";
 import { vendorName } from "@/utils/Display";
-import { BAL_EPS, fmtDate, inr, isoDay, nextCode, nf, num, today } from "@/utils/Format";
+import { BAL_EPS, fmtDate, inr, isoDay, nextCode, num, today } from "@/utils/Format";
+import { amountError } from "@/utils/Validation";
 import { printDoc } from "@/utils/Print";
 
 type Sort = "all" | "paid" | "out" | "vendor";
@@ -108,13 +109,19 @@ function PaymentForm({ nextNo, onSaved, onClose }: { nextNo: string; onSaved: ()
   const p = q.data?.find((x) => x._id === inv);
   const due = p?.balanceAmount ?? 0;
   const afterDiscount = due - num(discount);
+  const balance = afterDiscount - num(amount);
+  // Inline errors, shown as soon as a value is typed.
+  const discountErr = p ? amountError(discount, { label: "Discount", max: due, fmt: inr, allowZero: true }) : null;
+  const amountErr = p && !discountErr ? amountError(amount, { label: "Paid amount", max: afterDiscount, fmt: inr }) : null;
+  const dateErr = p && paidDate && paidDate < isoDay(p.purchaseDate) ? `Paid date cannot be before the invoice date (${fmtDate(p.purchaseDate)})` : null;
+  const invalid = !!(discountErr || amountErr || dateErr);
 
   const save = () => {
     const d = num(discount);
     const a = num(amount);
     if (!p) return toast("Select an invoice", "error");
-    if (d < 0 || d > due + 0.01) return toast(`Discount amount must be 0 – ${nf(due)}`, "error");
-    if (a <= 0 || a > afterDiscount + 0.01) return toast(`Paid amount must be 0 – ${nf(afterDiscount)}`, "error");
+    if (invalid) return toast(discountErr || amountErr || dateErr!, "error");
+    if (!amount.trim()) return toast("Enter the paid amount", "error");
     if (!paidDate) return toast("Pick the paid date", "error");
     run(async () => {
       const x = await createPayment({ purchaseInvoice: p._id, discount: d, paidAmount: a, paymentDate: paidDate });
@@ -183,26 +190,26 @@ function PaymentForm({ nextNo, onSaved, onClose }: { nextNo: string; onSaved: ()
         <Field label="Payable amount">
           <Value strong>{p ? inr(due) : "—"}</Value>
         </Field>
-        <Field label="Discount amount (₹)">
-          <Input type="number" min={0} step="0.01" value={discount} onChange={(e) => setDiscount(e.target.value)} />
+        <Field label="Discount amount (₹)" error={discountErr}>
+          <Input type="number" min={0} step="0.01" value={discount} aria-invalid={!!discountErr} onChange={(e) => setDiscount(e.target.value)} />
         </Field>
         <Field label="Payable amount after discount">
           <Value strong>{p ? inr(afterDiscount) : "—"}</Value>
         </Field>
-        <Field label="Paid date">
-          <Input type="date" max={today()} value={paidDate} onChange={(e) => setPaidDate(e.target.value)} />
+        <Field label="Paid date" hint={p ? `On or after ${fmtDate(p.purchaseDate)}` : undefined} error={dateErr}>
+          <Input type="date" min={isoDay(p?.purchaseDate) || undefined} max={today()} value={paidDate} onChange={(e) => setPaidDate(e.target.value)} />
         </Field>
-        <Field label="Paid amount (₹)">
-          <Input type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <Field label="Paid amount (₹)" error={amountErr}>
+          <Input type="number" min={0} step="0.01" value={amount} aria-invalid={!!amountErr} onChange={(e) => setAmount(e.target.value)} />
         </Field>
-        <Field label="Balance amount">
-          <Value strong tone={p && afterDiscount - num(amount) > BAL_EPS ? "danger" : "success"}>
-            {p ? inr(afterDiscount - num(amount)) : "—"}
+        <Field label="Balance amount" error={p && balance < -0.005 ? "Balance cannot go below 0" : null}>
+          <Value strong tone={p && (balance > BAL_EPS || balance < -0.005) ? "danger" : "success"}>
+            {p ? inr(balance) : "—"}
           </Value>
         </Field>
       </div>
       <div className="actions">
-        <Button variant="success" icon="check" onClick={save} disabled={busy}>
+        <Button variant="success" icon="check" onClick={save} disabled={busy || invalid}>
           OK
         </Button>
         <Button variant="ghost" icon="download" onClick={download}>
@@ -227,11 +234,15 @@ function EditPaymentModal({ entry, all, onClose, onSaved }: { entry: PaymentEntr
   const vouchers = all.filter((v) => invoiceIdOf(v) === invoiceIdOf(entry));
   const latest = vouchers.reduce<PaymentEntry>((a, v) => ((v.createdAt ?? "") > (a.createdAt ?? "") ? v : a), entry);
   const max = entry.paidAmount + latest.balanceAmount;
+  const minDate = isoDay(inv?.purchaseDate);
+  const amountErr = amountError(amount, { label: "Paid amount", max, fmt: inr });
+  const dateErr = minDate && paidDate && paidDate < minDate ? `Paid date cannot be before the invoice date (${fmtDate(inv?.purchaseDate)})` : null;
 
   const save = () => {
     const a = num(amount);
     if (!paidDate) return toast("Pick the paid date", "error");
-    if (a <= 0 || a > max + 0.01) return toast(`Paid amount must be 0 – ${nf(max)}`, "error");
+    if (dateErr || amountErr) return toast(dateErr || amountErr!, "error");
+    if (!amount.trim()) return toast("Enter the paid amount", "error");
     const input: { paidAmount?: number; paymentDate?: string } = {};
     if (Math.abs(a - entry.paidAmount) > BAL_EPS) input.paidAmount = a;
     if (paidDate !== isoDay(entry.paymentDate ?? entry.createdAt)) input.paymentDate = paidDate;
@@ -254,18 +265,18 @@ function EditPaymentModal({ entry, all, onClose, onSaved }: { entry: PaymentEntr
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="success" icon="check" onClick={save} loading={busy}>
+          <Button variant="success" icon="check" onClick={save} loading={busy} disabled={!!(amountErr || dateErr)}>
             {busy ? "Saving…" : "Save"}
           </Button>
         </>
       }
     >
       <div className="grid">
-        <Field label="Paid date">
-          <Input type="date" max={today()} value={paidDate} disabled={busy} onChange={(e) => setPaidDate(e.target.value)} />
+        <Field label="Paid date" hint={minDate ? `On or after ${fmtDate(inv?.purchaseDate)}` : undefined} error={dateErr}>
+          <Input type="date" min={minDate || undefined} max={today()} value={paidDate} disabled={busy} onChange={(e) => setPaidDate(e.target.value)} />
         </Field>
-        <Field label="Paid amount (₹)" hint={`Up to ${inr(max)}`}>
-          <Input type="number" min={0} step="0.01" value={amount} disabled={busy} onChange={(e) => setAmount(e.target.value)} />
+        <Field label="Paid amount (₹)" hint={`Up to ${inr(max)}`} error={amountErr}>
+          <Input type="number" min={0} step="0.01" value={amount} disabled={busy} aria-invalid={!!amountErr} onChange={(e) => setAmount(e.target.value)} />
         </Field>
       </div>
     </Modal>

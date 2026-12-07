@@ -17,17 +17,14 @@ import { createBilling, getAllBillings, updateBillingPayment } from "@/services/
 import { getAllCustomers } from "@/services/CustomerServices";
 import { getUaeMainStock } from "@/services/UaeStoreServices";
 import type { Billing, Customer } from "@/types";
-import { customerName } from "@/utils/Display";
+import { customerName, INVOICE_STATUS_TONE, invoiceStatus } from "@/utils/Display";
 import { aed, BAL_EPS, fmtDate, nextCode, num, sum, today } from "@/utils/Format";
+import { qtyError } from "@/utils/Validation";
 import { esc, printDoc } from "@/utils/Print";
 
 type Line = { stockId: string; style: string; product: string; qty: number; price: number };
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-
-/** Payment recorded at billing time; receipt entries are tracked separately. */
-const payStatus = (b: Billing) => (!b.paidAmount ? "Unpaid" : b.isPaid ? "Paid" : "Partial");
-const STATUS_TONE = { Paid: "ok", Partial: "warn", Unpaid: "neutral" } as const;
 
 /** Inline error for the Amount paid field, or "" when valid. */
 const amountError = (raw: string, total: number) => {
@@ -49,7 +46,12 @@ const printBill = (b: Billing, customers: Customer[]) => {
     b.products.map((l) => [l.styleNo, l.productName, l.qty, aed(l.unitPrice), aed(l.amount)]),
     `<p class="m">Customer: <b>${esc(c?.name)}</b> · ${esc(c?.contactNo)} · Date: ${esc(fmtDate(b.date))}</p>` +
       `<p><b>Total: ${esc(aed(b.invoiceTotal))}</b><br>Amount paid: ${esc(aed(b.paidAmount ?? 0))}<br>` +
-      `<b>Balance due: ${esc(aed(b.balanceAmount))}</b> · ${esc(payStatus(b))}</p>`,
+      (b.receivedAmount ? `Received (receipts): ${esc(aed(b.receivedAmount))}<br>` : "") +
+      (b.returnAmount ? `Returns: ${esc(aed(b.returnAmount))} · Net: ${esc(aed(b.netAmount))}<br>` : "") +
+      ((b.refundDue ?? 0) > 0
+        ? `<b>Refund due: ${esc(aed(b.refundDue ?? 0))}</b>`
+        : `<b>Balance due: ${esc(aed(b.balanceAmount))}</b>`) +
+      ` · ${esc(invoiceStatus(b))}</p>`,
   );
 };
 
@@ -102,9 +104,15 @@ export default function BillingScreen() {
             aed(b.netAmount),
             aed(b.paidAmount ?? 0),
             aed(b.receivedAmount),
-            <span key="bal" className={`amount ${b.balanceAmount > BAL_EPS ? "bad" : "ok"}`}>{aed(b.balanceAmount)}</span>,
-            <Badge key="st" tone={STATUS_TONE[payStatus(b)]}>
-              {payStatus(b)}
+            (b.refundDue ?? 0) > 0 ? (
+              <span key="bal" className="amount" title="Refund due to the customer">
+                −{aed(b.refundDue ?? 0)}
+              </span>
+            ) : (
+              <span key="bal" className={`amount ${b.balanceAmount > BAL_EPS ? "bad" : "ok"}`}>{aed(b.balanceAmount)}</span>
+            ),
+            <Badge key="st" tone={INVOICE_STATUS_TONE[invoiceStatus(b)]}>
+              {invoiceStatus(b)}
             </Badge>,
             <Button key="p" variant="ghost" size="sm" icon="print" onClick={() => print(b)}>
               Print
@@ -148,17 +156,35 @@ function BillForm({
 
   const u = stock.find((x) => x._id === sty);
   const avail = u ? u.qty - sum(lines.filter((l) => l.stockId === u._id), (l) => l.qty) : null;
+  // Inline errors, shown as soon as a value is typed.
+  const qtyErr = u ? qtyError(qty, { label: "Qty", max: avail! }) : null;
+  const priceErr = (() => {
+    const v = price.trim();
+    if (!u || !v) return null;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "Enter a valid selling price, e.g. 25.00";
+    if (round2(n) <= 0) return "Selling price must be greater than 0";
+    if (round2(n) < round2(u.costAED)) return `Selling price cannot be below landed cost (${aed(u.costAED)})`;
+    return null;
+  })();
+  const dateErr = date && date > today() ? "Invoice date cannot be in the future" : null;
 
   const add = () => {
-    const q = num(qty), p = num(price);
-    if (!u || q <= 0 || p <= 0) return toast("Select style, qty and price", "error");
-    if (!Number.isInteger(q)) return toast("Qty must be a whole number", "error");
-    if (q > avail!) return toast(`Only ${avail} available`, "error");
+    // Prices are in fils: round first so the unit price shown and the line amount always agree.
+    const q = num(qty), p = round2(num(price));
+    if (!u) return toast("Select a style", "error");
+    if (!qty.trim()) return toast("Enter the qty", "error");
+    if (qtyErr) return toast(qtyErr, "error");
+    if (!price.trim()) return toast("Enter the selling price", "error");
+    if (priceErr) return toast(priceErr, "error");
     setLines([...lines, { stockId: u._id, style: u.styleNo, product: u.productName, qty: q, price: p }]);
+    setPrice(p.toFixed(2));
     setQty("");
   };
 
   const generate = () => {
+    if (!date) return toast("Pick the invoice date", "error");
+    if (dateErr) return toast(dateErr, "error");
     if (!cust) return toast("Select a customer", "error");
     if (!lines.length) return toast("Add at least one item", "error");
     if (payErr) return toast(payErr, "error");
@@ -193,8 +219,8 @@ function BillForm({
         <Field label="Invoice no (auto)">
           <Input readOnly value={nextCode("INV-", bills.map((b) => b.invoiceNo))} />
         </Field>
-        <Field label="Date">
-          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <Field label="Date" error={dateErr}>
+          <Input type="date" max={today()} value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
         <Field label="Customer name">
           <Combo options={customers.map((c) => ({ value: c._id, label: c.name }))} value={cust} onChange={setCust} placeholder="Search customer…" />
@@ -216,13 +242,22 @@ function BillForm({
         <Field label="Available qty" style={{ flex: "none", width: 120 }}>
           <Value strong>{avail ?? "—"}</Value>
         </Field>
-        <Field label="Qty" style={{ flex: "none", width: 110 }}>
-          <Input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} />
+        <Field label="Qty" style={{ flex: "none", width: 150 }} error={qtyErr}>
+          <Input type="number" min={1} max={avail ?? undefined} value={qty} aria-invalid={!!qtyErr} onChange={(e) => setQty(e.target.value)} />
         </Field>
-        <Field label="Selling price (AED, editable)" style={{ flex: "none", width: 200 }}>
-          <Input type="number" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        <Field label="Selling price (AED, editable)" style={{ flex: "none", width: 220 }} hint={u ? `Min ${aed(u.costAED)} (landed cost)` : undefined} error={priceErr}>
+          <Input
+            type="number"
+            step="0.01"
+            min={u?.costAED}
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            aria-invalid={!!priceErr}
+            onBlur={() => price.trim() && num(price) > 0 && setPrice(round2(num(price)).toFixed(2))}
+            onKeyDown={(e) => e.key === "Enter" && add()}
+          />
         </Field>
-        <Button icon="plus" onClick={add}>
+        <Button icon="plus" onClick={add} disabled={!!qtyErr || !!priceErr}>
           Add
         </Button>
       </div>
@@ -277,7 +312,7 @@ function BillForm({
         )}
       </div>
       <div className="actions">
-        <Button variant="success" icon="print" onClick={generate} disabled={busy || !!payErr}>
+        <Button variant="success" icon="print" onClick={generate} disabled={busy || !!payErr || !!dateErr}>
           Generate &amp; print
         </Button>
         <Button variant="ghost" onClick={onCancel}>

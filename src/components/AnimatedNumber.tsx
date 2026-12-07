@@ -28,8 +28,16 @@ export default function AnimatedNumber({
       else from.current = value;
     };
     raf = requestAnimationFrame(tick);
+    // Browsers pause requestAnimationFrame in background / inactive tabs; without this the number would
+    // stay on the old value until a reload. Always land on the final value once the animation should be over.
+    const settle = setTimeout(() => {
+      cancelAnimationFrame(raf);
+      setShown(value);
+      from.current = value;
+    }, ms + 50);
     return () => {
       cancelAnimationFrame(raf);
+      clearTimeout(settle);
       from.current = value;
     };
   }, [value, duration]);

@@ -20,10 +20,14 @@ export function UIProvider({ children }: { children: ReactNode }) {
   const [ask, setAsk] = useState<{ msg: ReactNode; onYes: () => void } | null>(null);
   const seq = useRef(0);
 
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  // One toast at a time: a new message replaces the current one instead of stacking.
   const toast = useCallback((msg: string, kind: ToastKind = "success") => {
     const id = ++seq.current;
-    setToasts((t) => [...t.slice(-2), { id, msg, kind }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2800);
+    setToasts([{ id, msg, kind }]);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2800);
   }, []);
 
   const confirm = useCallback((msg: ReactNode, onYes: () => void) => setAsk({ msg, onYes }), []);

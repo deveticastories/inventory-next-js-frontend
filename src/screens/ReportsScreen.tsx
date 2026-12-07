@@ -8,7 +8,7 @@ import PageHeader from "@/components/PageHeader";
 import Tabs from "@/components/Tabs";
 import { useApi } from "@/hooks/useApi";
 import * as R from "@/services/ReportServices";
-import { customerName, vendorName } from "@/utils/Display";
+import { customerName, invoiceStatus, totalPaid, vendorName } from "@/utils/Display";
 import { aed, fmtDate, hit, inr, sum } from "@/utils/Format";
 
 type Table = { head: string[]; rows: (string | number)[][] };
@@ -19,14 +19,17 @@ const REPORTS: Record<string, Report> = {
     title: "Purchase report",
     tab: "Purchase",
     load: async () => ({
-      head: ["Invoice", "Date", "Vendor", "Qty", "Amount", "Incl. GST", "QC", "Damaged Qty", "Payable", "Paid", "Balance"],
+      head: ["Invoice", "Date", "Vendor", "Qty", "Amount", "Incl. GST", "QC", "Damaged Qty", "Payable", "Discount", "Paid", "Balance"],
       rows: (await R.getPurchaseReport()).map((p) => {
         const qc = p.qcStatus === "Done" && p.qualityCheck;
         const payable = qc ? p.qualityCheck!.payableAfterQC : 0;
-        const paid = sum(p.payments ?? [], (x) => x.paidAmount);
+        const paid = sum(p.paymentEntries ?? [], (x) => x.paidAmount);
+        const discount = sum(p.paymentEntries ?? [], (x) => x.discount ?? 0);
         return [
           p.invoiceNo, fmtDate(p.purchaseDate), vendorName(p.vendor), p.totalProductQty, inr(p.totalAmount), inr(p.totalIncludingGST),
-          p.qcStatus, qc ? p.qualityCheck!.totalDamagedQty : "—", qc ? inr(payable) : "—", inr(paid), qc ? inr(payable - paid) : "—",
+          p.qcStatus, qc ? p.qualityCheck!.totalDamagedQty : "—", qc ? inr(payable) : "—", inr(discount), inr(paid),
+          // Payment Entry allows a 1-paisa overshoot; never show a negative balance.
+          qc ? inr(Math.max(0, payable - discount - paid)) : "—",
         ];
       }),
     }),
@@ -35,10 +38,10 @@ const REPORTS: Record<string, Report> = {
     title: "Sales report",
     tab: "Sales",
     load: async () => ({
-      head: ["Invoice", "Date", "Customer", "Qty", "Amount", "Returns", "Net", "Received", "Balance"],
+      head: ["Invoice", "Date", "Customer", "Qty", "Amount", "Returns", "Net", "Paid", "Balance", "Refund due", "Status"],
       rows: (await R.getSalesReport()).map((b) => [
         b.invoiceNo, fmtDate(b.date), customerName(b.customer), b.totalQty, aed(b.invoiceTotal), aed(b.returnAmount),
-        aed(b.netAmount), aed(b.receivedAmount), aed(b.balanceAmount),
+        aed(b.netAmount), aed(totalPaid(b)), aed(b.balanceAmount), aed(b.refundDue ?? 0), invoiceStatus(b),
       ]),
     }),
   },

@@ -44,6 +44,7 @@ export default function DashboardScreen() {
     { label: "Purchase invoices waiting for QC", count: pa.purchaseInvoicesWaitingForQC, href: "/quality-check", go: "Quality Check" },
     { label: "Vendor invoices with balance", count: payable.length, href: "/payments", go: "Payment Entry" },
     { label: "Customer invoices with balance", count: pa.customerInvoicesWithBalance, href: "/receipts", go: "Receipt Entry" },
+    { label: "Customer invoices with refund due", count: pa.customerInvoicesWithRefundDue ?? 0, href: "/billing", go: "Billing" },
     { label: "Expenses not attached to a packing list", count: pa.expensesNotAttachedToPackingList, href: "/packing", go: "Packing List" },
   ];
 
@@ -77,7 +78,14 @@ export default function DashboardScreen() {
 
       <StatGrid wide>
         <StatCard label="Vendor outstanding" value={stats.vendorOutstanding} format={inr} icon="truck" tone="danger" />
-        <StatCard label="Customer outstanding" value={stats.customerOutstanding} format={aed} icon="contact" tone="warning" />
+        <StatCard
+          label="Customer outstanding"
+          value={stats.customerOutstanding}
+          format={aed}
+          icon="contact"
+          tone="warning"
+          hint={stats.customerRefundsDue ? `${aed(stats.customerRefundsDue)} refunds due to customers` : undefined}
+        />
         <StatCard label="IND main stock value" value={stats.indMainStockValue} format={inr} icon="box" tone="primary" />
         <StatCard label="UAE main stock value" value={stats.uaeMainStockValue} format={aed} icon="warehouse" tone="info" />
         <StatCard label="Sales (net)" value={stats.netSales} format={aed} icon="trend" tone="success" />

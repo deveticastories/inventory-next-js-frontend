@@ -72,7 +72,8 @@ export type PhoneCountry = "IN" | "AE";
 /** Mobile number rules per supported country. `digits` excludes the dial code and any trunk "0". */
 export const PHONE_COUNTRIES: Record<PhoneCountry, { name: string; dial: string; digits: number; pattern: RegExp; rule: string; example: string }> = {
   IN: { name: "India", dial: "+91", digits: 10, pattern: /^[6-9]\d{9}$/, rule: "10 digits starting with 6, 7, 8 or 9", example: "98765 43210" },
-  AE: { name: "United Arab Emirates", dial: "+971", digits: 9, pattern: /^\d{9}$/, rule: "exactly 9 digits", example: "50 123 4567" },
+  // UAE mobiles start with 5 (50, 52, 54, 55, 56, 58); 9-digit landlines like 4 xxx xxxx are not accepted.
+  AE: { name: "United Arab Emirates", dial: "+971", digits: 9, pattern: /^5\d{8}$/, rule: "9 digits starting with 5", example: "50 123 4567" },
 };
 
 /** Keeps only digits, drops a leading trunk "0" (e.g. 050… → 50…) and caps the length for the country. */
@@ -226,5 +227,35 @@ export const expenseTypeError = (value: string): string | null => {
   if (!type) return null;
   if (type.length > EXPENSE_TYPE_MAX) return `Expense type can be at most ${EXPENSE_TYPE_MAX} characters`;
   if (!EXPENSE_TYPE.test(type)) return "Expense type can only contain letters, spaces, & and -, e.g. Freight, Labour";
+  return null;
+};
+
+/**
+ * Why a money amount typed into a form is unacceptable, or null when it is fine (or still empty —
+ * callers require it on save). `max` is the most the field may hold, `fmt` formats it (inr / aed).
+ */
+export const amountError = (
+  raw: string,
+  { label, max, fmt, allowZero = false }: { label: string; max?: number; fmt: (n: number) => string; allowZero?: boolean },
+): string | null => {
+  const v = raw.trim();
+  if (!v) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return `Enter a valid ${label.toLowerCase()}, e.g. 1000.00`;
+  if (n < 0) return `${label} cannot be negative`;
+  if (n === 0 && !allowZero) return `${label} must be greater than 0`;
+  if (/\.\d{3,}$/.test(v)) return `${label} can have at most 2 decimals`;
+  if (max !== undefined && n > max + 0.005) return `${label} cannot exceed ${fmt(Math.max(0, max))}`;
+  return null;
+};
+
+/** Why a whole-number quantity is unacceptable, or null when fine (or still empty). */
+export const qtyError = (raw: string, { label, min = 1, max }: { label: string; min?: number; max?: number }): string | null => {
+  const v = raw.trim();
+  if (!v) return null;
+  const n = Number(v);
+  if (!Number.isInteger(n)) return `${label} must be a whole number`;
+  if (n < min) return min === 0 ? `${label} cannot be negative` : `${label} must be at least ${min}`;
+  if (max !== undefined && n > max) return `${label} cannot exceed ${max}`;
   return null;
 };

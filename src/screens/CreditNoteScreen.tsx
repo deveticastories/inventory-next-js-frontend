@@ -16,7 +16,7 @@ import { useSubmit } from "@/hooks/useSubmit";
 import { createCreditNote, deleteCreditNote, getAllCreditNotes, updateCreditNote } from "@/services/CreditNoteServices";
 import { getAllExpenses } from "@/services/ExpenseServices";
 import type { CreditNote, DailyExpense } from "@/types";
-import { fmtDate, inr, num, sum } from "@/utils/Format";
+import { fmtDate, inr, num, plural, sum } from "@/utils/Format";
 import { esc, printDoc } from "@/utils/Print";
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -141,7 +141,7 @@ export default function CreditNoteScreen() {
           tone="success"
           hint={`${monthFunds.length} fund ${monthFunds.length === 1 ? "entry" : "entries"} in ${period}`}
         />
-        <StatCard label="Total expenses" value={totalExpenses} format={inr} icon="wallet" tone="danger" hint={`${monthExpenses.length} expenses in ${period}`} />
+        <StatCard label="Total expenses" value={totalExpenses} format={inr} icon="wallet" tone="danger" hint={`${plural(monthExpenses.length, "expense")} in ${period}`} />
         <StatCard
           label="Balance"
           value={balance}

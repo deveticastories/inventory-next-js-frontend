@@ -10,11 +10,14 @@ export default function Combo({
   value,
   onChange,
   placeholder = "Select…",
+  emptyText = "No match",
 }: {
   options: Option[];
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  /** Shown when the list has nothing to offer, e.g. "Loading…" while options are being fetched. */
+  emptyText?: string;
 }) {
   const selected = options.find((o) => o.value === value);
   const [open, setOpen] = useState(false);
@@ -80,7 +83,7 @@ export default function Combo({
               </div>
             ))
           ) : (
-            <div className="combo-empty">No match</div>
+            <div className="combo-empty">{options.length ? "No match" : emptyText}</div>
           )}
         </div>
       )}

@@ -12,15 +12,17 @@ import PageSkeleton from "@/components/PageSkeleton";
 import StatCard, { StatGrid } from "@/components/StatCard";
 import { useApi } from "@/hooks/useApi";
 import { getAllPurchaseEntries } from "@/services/PurchaseServices";
-import { getPurchaseReportTotals } from "@/services/ReportServices";
+import { getPurchaseReport, getPurchaseReportTotals } from "@/services/ReportServices";
 import { getQualityCheckByPurchase } from "@/services/QualityCheckServices";
 import type { QualityCheck } from "@/types";
 import { purchaseOptions, vendorName } from "@/utils/Display";
-import { inr } from "@/utils/Format";
+import { inr, sum } from "@/utils/Format";
 
 export default function PurchaseDataScreen() {
   const q = useApi(getAllPurchaseEntries);
   const totals = useApi(getPurchaseReportTotals);
+  // The totals API has no discount figure; voucher discounts come with each invoice in the purchase report.
+  const report = useApi(getPurchaseReport);
   const [inv, setInv] = useState("");
   const p = q.data?.find((x) => x._id === inv);
   const done = p?.qcStatus === "Done";
@@ -30,8 +32,10 @@ export default function PurchaseDataScreen() {
   const data = qc.data && qc.data.purchaseEntry._id === p?._id ? qc.data : null;
   const t = totals.data;
   // Vendors are owed the post-QC payable. The API's totalBalanceAmount sums every voucher's running balance and
-  // skips invoices with no payments yet, so derive the balance from payable − paid instead.
-  const balance = t ? Math.max(0, t.payableAfterQC - t.totalPaidAmount) : 0;
+  // skips invoices with no payments yet, so derive the balance from payable − discount − paid instead
+  // (the same as Dashboard / Vendors outstanding).
+  const discount = sum(report.data ?? [], (r) => sum(r.paymentEntries ?? [], (e) => e.discount ?? 0));
+  const balance = t && report.data ? Math.max(0, t.payableAfterQC - discount - t.totalPaidAmount) : null;
 
   return (
     <>
@@ -44,7 +48,8 @@ export default function PurchaseDataScreen() {
           <StatCard label="Total amount" value={t.totalIncludingGSTBeforeQualityCheck} format={inr} icon="rupee" tone="primary" />
           <StatCard label="Payable after QC" value={t.payableAfterQC} format={inr} icon="rupee" tone="primary" />
           <StatCard label="Total paid amount" value={t.totalPaidAmount} format={inr} icon="wallet" tone="success" />
-          <StatCard label="Total balance" value={balance} format={inr} icon="clock" tone="warning" />
+          <StatCard label="Total discount" value={discount} format={inr} icon="sparkle" tone="info" />
+          <StatCard label="Total balance" value={balance ?? "—"} format={inr} icon="clock" tone="warning" />
         </StatGrid>
       )}
       <Card title="Select invoice" icon="search">

@@ -87,12 +87,25 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
   const [qty, setQty] = useState("");
 
   const base = useApi(() => Promise.all([getAllExpenses(), getPackableProducts()]));
-  const vq = useApi<PackingVendorAvailability[]>(() => (prod ? getPackableVendors(prod) : Promise.resolve([])), [prod]);
+  // Tag each vendor list with the product it was fetched for: while a new product's lookup is in flight,
+  // useApi still holds the previous result (or nothing), which must not be offered as this product's vendors.
+  const vq = useApi<{ prod: string; rows: PackingVendorAvailability[] }>(
+    async () => ({ prod, rows: prod ? await getPackableVendors(prod) : [] }),
+    [prod],
+  );
 
   if (!base.data) return <LoadState error={base.error} onRetry={base.reload} />;
   const [expenses, products] = base.data;
 
-  const vendors = prod ? (vq.data ?? []) : [];
+  const vendorsReady = !!prod && vq.data?.prod === prod;
+  const vendors = vendorsReady ? vq.data!.rows : [];
+  const vendorsEmpty = !prod
+    ? "Pick a product first"
+    : vq.error && !vendorsReady
+      ? "Couldn't load vendors — pick the product again"
+      : vendorsReady
+        ? "No vendor has stock of this product"
+        : "Loading vendors…";
   const staged = (n: string, v: string) => sum(lines.filter((l) => l.product === n && l.vendor === v), (l) => l.qty);
   const stock = vendors.find((v) => v.vendor._id === ven);
   const avail = prod && stock ? stock.availableQty - staged(prod, ven) : null;
@@ -238,7 +251,8 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
               options={vendors.map((v) => ({ value: v.vendor._id, label: v.vendor.vendorName }))}
               value={ven}
               onChange={setVen}
-              placeholder="Vendors with this product…"
+              placeholder={prod && !vendorsReady && !vq.error ? "Loading vendors…" : "Vendors with this product…"}
+              emptyText={vendorsEmpty}
             />
           </Field>
           <Field label="Available qty" style={{ flex: "none", width: 130 }}>

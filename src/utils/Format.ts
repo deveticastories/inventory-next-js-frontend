@@ -49,6 +49,9 @@ export const BAL_EPS = 0.5;
 
 export const sum = <T,>(a: T[], f: (x: T) => number) => a.reduce((s, x) => s + f(x), 0);
 
+/** "1 entry" / "2 entries", "1 record" / "3 records". */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 export const num = (v: string | number) => parseFloat(String(v)) || 0;
 
 /** Case-insensitive "contains" across several fields; empty query matches all. */

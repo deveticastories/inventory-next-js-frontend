@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
+import { plural } from "@/utils/Format";
 import { printDoc, tableToText } from "@/utils/Print";
 import Button from "./Button";
 import DataTable, { type Row } from "./DataTable";
@@ -64,7 +65,7 @@ export default function ListBlock<S extends string>({
           </div>
         )}
         <span className="grow" />
-        <span className="count-chip">{rows.length} records</span>
+        <span className="count-chip">{plural(rows.length, "record")}</span>
         <Button variant="ghost" icon="download" onClick={pdf}>
           Download PDF
         </Button>

@@ -17,8 +17,8 @@ import { getAllPurchaseEntries } from "@/services/PurchaseServices";
 import { getQualityCheckByPurchase, submitQualityCheck } from "@/services/QualityCheckServices";
 import type { QualityCheck } from "@/types";
 import { purchaseOptions, staffName, vendorName } from "@/utils/Display";
-import { num } from "@/utils/Format";
-import { NAME_INVALID_CHARS, nameError } from "@/utils/Validation";
+import { num, plural } from "@/utils/Format";
+import { NAME_INVALID_CHARS, nameError, qtyError } from "@/utils/Validation";
 
 export default function QualityCheckScreen() {
   const { toast, confirm } = useUI();
@@ -53,10 +53,15 @@ export default function QualityCheckScreen() {
     return num(damage[id] ?? "0");
   };
 
+  /** Inline error for a row's damage qty: a whole number from 0 up to the invoice qty. */
+  const damageErr = (id: string, purchaseQty: number) =>
+    done ? null : qtyError(damage[id] ?? "0", { label: "Damage qty", min: 0, max: purchaseQty });
+
   const submitRow = (id: string) => {
     const i = p!.products.find((x) => x._id === id)!;
     const d = damageOf(id);
-    if (d < 0 || d > i.purchaseQty || !Number.isInteger(d)) return toast(`Damage qty must be a whole number between 0 and ${i.purchaseQty}`, "error");
+    const err = damageErr(id, i.purchaseQty);
+    if (err) return toast(err, "error");
     confirm(
       <>
         Submit <b>{d}</b> damaged pcs for <b>{i.productName}</b>? This cannot be changed later.
@@ -101,7 +106,7 @@ export default function QualityCheckScreen() {
           </Field>
           {p && (
             <Badge tone={done ? "ok" : "warn"}>
-              {done ? "QC completed" : `${lockedCount} / ${p.products.length} rows submitted`}
+              {done ? "QC completed" : `${lockedCount} / ${plural(p.products.length, "row")} submitted`}
             </Badge>
           )}
         </div>
@@ -119,25 +124,29 @@ export default function QualityCheckScreen() {
             rowKeys={p.products.map((i) => i._id)}
             rows={p.products.map((i) => {
               const isLocked = done || locked.includes(i._id);
+              const err = isLocked ? null : damageErr(i._id, i.purchaseQty);
               return [
                 <span key="i" className="mono">{p.invoiceNo}</span>,
                 vendorName(p.vendor),
                 <b key="n">{i.productName}</b>,
                 i.purchaseQty,
-                <Input
-                  key="d"
-                  className="sm"
-                  type="number"
-                  min={0}
-                  max={i.purchaseQty}
-                  disabled={isLocked}
-                  value={done ? String(damageOf(i._id)) : (damage[i._id] ?? "0")}
-                  onChange={(e) => setDamage({ ...damage, [i._id]: e.target.value })}
-                />,
+                <div key="d">
+                  <Input
+                    className={`sm ${err ? "input-error" : ""}`}
+                    type="number"
+                    min={0}
+                    max={i.purchaseQty}
+                    disabled={isLocked}
+                    aria-invalid={!!err}
+                    value={done ? String(damageOf(i._id)) : (damage[i._id] ?? "0")}
+                    onChange={(e) => setDamage({ ...damage, [i._id]: e.target.value })}
+                  />
+                  {err && <small className="field-error">{err}</small>}
+                </div>,
                 isLocked ? (
                   <Badge key="a" tone="ok">Submitted ✓</Badge>
                 ) : (
-                  <Button key="a" size="sm" onClick={() => submitRow(i._id)}>
+                  <Button key="a" size="sm" disabled={!!err} onClick={() => submitRow(i._id)}>
                     Submit
                   </Button>
                 ),
