@@ -16,7 +16,7 @@ import { getPurchaseReport, getPurchaseReportTotals } from "@/services/ReportSer
 import { getQualityCheckByPurchase } from "@/services/QualityCheckServices";
 import type { QualityCheck } from "@/types";
 import { purchaseOptions, vendorName } from "@/utils/Display";
-import { inr, sum } from "@/utils/Format";
+import { inr, plural, sum } from "@/utils/Format";
 
 export default function PurchaseDataScreen() {
   const q = useApi(getAllPurchaseEntries);
@@ -36,15 +36,20 @@ export default function PurchaseDataScreen() {
   // (the same as Dashboard / Vendors outstanding).
   const discount = sum(report.data ?? [], (r) => sum(r.paymentEntries ?? [], (e) => e.discount ?? 0));
   const balance = t && report.data ? Math.max(0, t.payableAfterQC - discount - t.totalPaidAmount) : null;
+  // Damaged / available only cover invoices whose QC is done; the purchase total covers every invoice.
+  // Pieces still waiting for QC make up the difference: purchase = damaged + available + pending QC.
+  const pending = q.data.filter((x) => x.qcStatus !== "Done");
+  const pendingQty = sum(pending, (x) => x.totalProductQty);
 
   return (
     <>
       <PageHeader eyebrow="Purchase" title="Purchase Data" subtitle="Approved vs damaged items and payable amount after QC" />
       {t && (
         <StatGrid>
-          <StatCard label="Total purchase qty" value={t.totalProductQtyBeforeQualityCheck} icon="box" tone="info" />
-          <StatCard label="Total damage qty" value={t.totalDamagedQty} icon="alert" tone="danger" />
-          <StatCard label="Available qty after QC" value={t.availableQtyAfterQC} icon="layers" tone="info" />
+          <StatCard label="Total purchase qty" value={t.totalProductQtyBeforeQualityCheck} icon="box" tone="info" hint="All purchase invoices" />
+          <StatCard label="Pending QC qty" value={pendingQty} icon="clock" tone="warning" hint={`${plural(pending.length, "invoice")} not yet quality checked`} />
+          <StatCard label="Total damage qty" value={t.totalDamagedQty} icon="alert" tone="danger" hint="From completed QC" />
+          <StatCard label="Available qty after QC" value={t.availableQtyAfterQC} icon="layers" tone="info" hint="Purchase − damage − pending QC" />
           <StatCard label="Total amount" value={t.totalIncludingGSTBeforeQualityCheck} format={inr} icon="rupee" tone="primary" />
           <StatCard label="Payable after QC" value={t.payableAfterQC} format={inr} icon="rupee" tone="primary" />
           <StatCard label="Total paid amount" value={t.totalPaidAmount} format={inr} icon="wallet" tone="success" />
