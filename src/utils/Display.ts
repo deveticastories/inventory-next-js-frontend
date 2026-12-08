@@ -1,4 +1,4 @@
-import type { Billing, Customer, PurchaseEntry, Vendor } from "@/types";
+import type { Billing, Customer, PurchaseEntry, RefundMode, Vendor } from "@/types";
 import { BAL_EPS, fmtDate } from "./Format";
 
 /* Populated-or-id references from the API → display names. */
@@ -32,3 +32,6 @@ export const INVOICE_STATUS_TONE = { "Refund due": "info", Paid: "ok", Partial: 
 /** Dropdown options for customer invoices. */
 export const billingOptions = (bills: Billing[]) =>
   bills.map((b) => ({ value: b._id, label: `${b.invoiceNo} — ${customerName(b.customer)}` }));
+
+/** How a return's value can be settled with the customer. */
+export const REFUND_MODES: RefundMode[] = ["Credit Adjustment", "Cash Refund", "Bank Transfer"];

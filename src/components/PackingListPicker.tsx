@@ -53,11 +53,10 @@ export default function PackingListPicker({
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matches = lists.filter(
+    // Every tab reads newest first, as the lists arrive.
+    return lists.filter(
       (pk) => (filter === "all" || (filter === "done") === isDone(pk)) && (!q || haystack(pk).includes(q)),
     );
-    // Pending lists are worked through oldest first; the rest read newest first.
-    return filter === "pending" ? matches.toReversed() : matches;
   }, [lists, query, filter]);
 
   useEffect(() => {
@@ -221,7 +220,7 @@ export default function PackingListPicker({
               <kbd>↑</kbd>
               <kbd>↓</kbd> navigate · <kbd>Enter</kbd> select · <kbd>Esc</kbd> close
             </span>
-            {filter === "pending" && <span>Oldest first</span>}
+            <span>Newest first</span>
           </div>
         </div>
       )}

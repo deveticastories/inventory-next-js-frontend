@@ -19,8 +19,8 @@ import { useApi } from "@/hooks/useApi";
 import { useSubmit } from "@/hooks/useSubmit";
 import { getAllBillings } from "@/services/BillingServices";
 import { createReturn, getReturnable, getUaeMainStock, getUaeReturnStock, moveReturnToMain } from "@/services/UaeStoreServices";
-import type { Returnable, ReturnReason, ReturnType, UaeReturnRow } from "@/types";
-import { billingOptions } from "@/utils/Display";
+import type { RefundMode, Returnable, ReturnReason, ReturnType, UaeReturnRow } from "@/types";
+import { billingOptions, REFUND_MODES } from "@/utils/Display";
 import { aed, byDateDesc, fmtDate, hit, num } from "@/utils/Format";
 
 type Sort = "date" | "style" | "product";
@@ -202,6 +202,8 @@ function ReturnModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
   const [inv, setInv] = useState("");
   const [type, setType] = useState<ReturnType>("Fully");
   const [reason, setReason] = useState<ReturnReason>("Damage");
+  const [refundMode, setRefundMode] = useState<RefundMode>("Credit Adjustment");
+  const [remarks, setRemarks] = useState("");
   const [picked, setPicked] = useState<number[]>([]);
   const [qtys, setQtys] = useState<Record<number, string>>({});
   const full = type === "Fully";
@@ -222,7 +224,14 @@ function ReturnModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
     }
     if (!picks.length) return toast("Select products and enter return qty", "error");
     run(async () => {
-      await createReturn({ invoice: inv, returnType: type, reason, ...(!full && { products: picks }) });
+      await createReturn({
+        invoice: inv,
+        returnType: type,
+        reason,
+        refundMode,
+        ...(remarks.trim() && { remarks: remarks.trim() }),
+        ...(!full && { products: picks }),
+      });
       toast("Return recorded");
       onDone();
       onClose();
@@ -265,6 +274,12 @@ function ReturnModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
         </Field>
         <Field label="Reason">
           <Select value={reason} onChange={(e) => setReason(e.target.value as ReturnReason)} options={["Damage", "Size issue", "Other"]} />
+        </Field>
+        <Field label="Refund mode" hint="How the returned value is settled">
+          <Select value={refundMode} onChange={(e) => setRefundMode(e.target.value as RefundMode)} options={REFUND_MODES} />
+        </Field>
+        <Field label="Remarks (optional)">
+          <Input value={remarks} maxLength={500} placeholder="e.g. Stitching defect" onChange={(e) => setRemarks(e.target.value)} />
         </Field>
       </div>
       {inv && rq.error && <LoadState error={rq.error} onRetry={rq.reload} />}

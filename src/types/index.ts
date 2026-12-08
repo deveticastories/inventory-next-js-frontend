@@ -297,6 +297,8 @@ export interface UaeMainStock {
 
 export type ReturnReason = "Damage" | "Size issue" | "Other";
 export type ReturnType = "Fully" | "Partial";
+/** How a return's value is settled with the customer. */
+export type RefundMode = "Credit Adjustment" | "Cash Refund" | "Bank Transfer";
 
 export interface UaeReturnRow {
   _id: string;
@@ -314,6 +316,39 @@ export interface UaeReturnRow {
   updatedInvoiceValue: number;
   inStore: number;
   returnDate: string;
+}
+
+/** A booked return (RET-xxxx) with its invoice and customer, as shown on Return Invoice. */
+export interface ReturnInvoice {
+  _id: string;
+  returnNo: string;
+  invoiceNo: string;
+  returnType: ReturnType;
+  reason: ReturnReason;
+  /** Older returns have none; they were settled against the invoice balance. */
+  refundMode?: RefundMode;
+  remarks?: string;
+  returnDate: string;
+  invoice: {
+    _id: string;
+    invoiceNo: string;
+    date: string;
+    customer: { _id: string; name: string; contactNo: string } | null;
+    invoiceTotal: number;
+    returnAmount: number;
+    netAmount: number;
+    refundDue?: number;
+  } | null;
+  toStore?: { _id: string; name: string } | null;
+  products: {
+    _id: string;
+    styleNo: string;
+    productName: string;
+    returnedQty: number;
+    unitPrice: number;
+    returnValue: number;
+    inStore: number;
+  }[];
 }
 
 export interface ReturnableLine {

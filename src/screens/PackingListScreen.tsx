@@ -95,7 +95,9 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
   );
 
   if (!base.data) return <LoadState error={base.error} onRetry={base.reload} />;
-  const [expenses, products] = base.data;
+  const [allExpenses, products] = base.data;
+  // Only unattached expenses can go on a new packing list; ones used elsewhere are hidden.
+  const expenses = allExpenses.filter((e) => e.packingId === "Open");
 
   const vendorsReady = !!prod && vq.data?.prod === prod;
   const vendors = vendorsReady ? vq.data!.rows : [];
@@ -189,27 +191,21 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
       <Card title="Attach expenses (from Daily Expenses)" icon="wallet">
         <DataTable
           head={["", "Date", "Expense type", "Mode", "Amount", "Description"]}
-          empty="No expenses recorded"
+          empty="No unattached expenses available"
           rowKeys={expenses.map((e) => e._id)}
-          rows={expenses.map((e) => {
-            const used = e.packingId !== "Open";
-            return [
-              <input
-                key="c"
-                type="checkbox"
-                disabled={used}
-                checked={exp.includes(e._id)}
-                onChange={(ev) => setExp(ev.target.checked ? [...exp, e._id] : exp.filter((x) => x !== e._id))}
-              />,
-              fmtDate(e.date),
-              e.expenseType,
-              e.paymentType,
-              inr(e.amount),
-              <span key="d">
-                {e.description} {used && <Badge tone="warn">Used in {e.packingId}</Badge>}
-              </span>,
-            ];
-          })}
+          rows={expenses.map((e) => [
+            <input
+              key="c"
+              type="checkbox"
+              checked={exp.includes(e._id)}
+              onChange={(ev) => setExp(ev.target.checked ? [...exp, e._id] : exp.filter((x) => x !== e._id))}
+            />,
+            fmtDate(e.date),
+            e.expenseType,
+            e.paymentType,
+            inr(e.amount),
+            e.description,
+          ])}
         />
       </Card>
 

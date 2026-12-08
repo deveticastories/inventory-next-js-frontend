@@ -29,11 +29,11 @@ const profitError = (raw: string) =>
 
 /**
  * Loads every packing list plus the transit details of the picked one.
- * Nothing picked → the oldest list that still has styles to move (first in, first out), else the newest.
+ * Nothing picked → the newest list that still has styles to move, else the newest list.
  */
 async function loadTransit(picked?: string): Promise<{ lists: PackingList[]; transit: TransitDetails | null }> {
   const lists = await getAllPackingLists(); // newest first
-  const id = picked ?? lists.findLast((pk) => pk.packingListStatus !== "Completed")?._id ?? lists[0]?._id;
+  const id = picked ?? lists.find((pk) => pk.packingListStatus !== "Completed")?._id ?? lists[0]?._id;
   return { lists, transit: id ? await getTransitDetails(id) : null };
 }
 

@@ -30,6 +30,16 @@ const rateError = (raw: string) => {
   return "";
 };
 
+/** Inline error for "Total including GST" ("" when valid or blank): GST only adds, so never below the product total. */
+const gstError = (raw: string, total: number) => {
+  const v = raw.trim();
+  if (!v) return "";
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return "Enter a valid amount.";
+  if (n > 0 && Math.round(n * 100) < Math.round(total * 100)) return `Cannot be less than the total amount (${inr(total)}).`;
+  return "";
+};
+
 export default function ItemMasterScreen() {
   const { toast } = useUI();
   const { busy, run } = useSubmit();
@@ -48,6 +58,7 @@ export default function ItemMasterScreen() {
   const invNo = `PUR-${String(purchases.length + 1).padStart(4, "0")}`;
   const nameErr = productNameError(line.name);
   const rateErr = rateError(line.rate);
+  const gstErr = gstError(gst, total);
 
   const addItem = () => {
     const n = line.name.trim(), qty = num(line.qty), r = num(line.rate);
@@ -62,6 +73,7 @@ export default function ItemMasterScreen() {
   const save = () => {
     if (!vendor) return toast("Select a vendor", "error");
     if (!items.length) return toast("Add at least one product", "error");
+    if (gstErr) return toast(gstErr, "error");
     run(async () => {
       const p = await createPurchaseEntry({
         purchaseDate: date,
@@ -148,9 +160,19 @@ export default function ItemMasterScreen() {
         <Totals items={[["Total product qty", sum(items, (i) => i.qty)], ["Total amount", inr(total)]]} />
         <div className="actions end">
           <Field label="Total including GST (₹)" style={{ width: 240 }}>
-            <Input type="number" step="0.01" value={gst} placeholder={total ? total.toFixed(2) : ""} onChange={(e) => setGst(e.target.value)} />
+            <Input
+              type="number"
+              min={total || 0}
+              step="0.01"
+              value={gst}
+              placeholder={total ? total.toFixed(2) : ""}
+              className={gstErr ? "input-error" : ""}
+              aria-invalid={!!gstErr}
+              onChange={(e) => setGst(e.target.value)}
+            />
+            {gstErr && <small className="field-error">{gstErr}</small>}
           </Field>
-          <Button variant="success" icon="check" onClick={save} disabled={busy} style={{ alignSelf: "flex-end" }}>
+          <Button variant="success" icon="check" onClick={save} disabled={busy || !!gstErr} className="beside-field">
             Save invoice
           </Button>
         </div>

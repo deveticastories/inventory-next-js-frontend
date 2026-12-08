@@ -18,9 +18,9 @@ import { getAllCustomers } from "@/services/CustomerServices";
 import { getUaeMainStock } from "@/services/UaeStoreServices";
 import type { Billing, Customer } from "@/types";
 import { customerName, INVOICE_STATUS_TONE, invoiceStatus } from "@/utils/Display";
-import { aed, BAL_EPS, fmtDate, nextCode, num, sum, today } from "@/utils/Format";
+import { aed, BAL_EPS, fmtDate, nextCode, nf, num, sum, today } from "@/utils/Format";
 import { qtyError } from "@/utils/Validation";
-import { esc, printDoc } from "@/utils/Print";
+import { invoicePdf, pcs } from "@/utils/InvoicePdf";
 
 type Line = { stockId: string; style: string; product: string; qty: number; price: number };
 
@@ -38,21 +38,45 @@ const amountError = (raw: string, total: number) => {
   return "";
 };
 
-const printBill = (b: Billing, customers: Customer[]) => {
+/** The invoice in the company's boxed invoice format. */
+export const billPdf = (b: Billing, customers: Customer[]) => {
   const c = typeof b.customer === "object" && b.customer ? b.customer : customers.find((x) => x._id === b.customer);
-  return printDoc(
-    `Invoice ${b.invoiceNo}`,
-    ["Style no", "Product", "Qty", "Unit price", "Amount"],
-    b.products.map((l) => [l.styleNo, l.productName, l.qty, aed(l.unitPrice), aed(l.amount)]),
-    `<p class="m">Customer: <b>${esc(c?.name)}</b> · ${esc(c?.contactNo)} · Date: ${esc(fmtDate(b.date))}</p>` +
-      `<p><b>Total: ${esc(aed(b.invoiceTotal))}</b><br>Amount paid: ${esc(aed(b.paidAmount ?? 0))}<br>` +
-      (b.receivedAmount ? `Received (receipts): ${esc(aed(b.receivedAmount))}<br>` : "") +
-      (b.returnAmount ? `Returns: ${esc(aed(b.returnAmount))} · Net: ${esc(aed(b.netAmount))}<br>` : "") +
-      ((b.refundDue ?? 0) > 0
-        ? `<b>Refund due: ${esc(aed(b.refundDue ?? 0))}</b>`
-        : `<b>Balance due: ${esc(aed(b.balanceAmount))}</b>`) +
-      ` · ${esc(invoiceStatus(b))}</p>`,
-  );
+  const refundDue = b.refundDue ?? 0;
+  return invoicePdf({
+    title: "Invoice",
+    buyer: {
+      name: c?.name ?? "—",
+      lines: c?.address ? [c.address] : [],
+      fields: [
+        ["Mobile", c?.contactNo || "—"],
+        ...(c?.whatsAppNo && c.whatsAppNo !== c.contactNo ? ([["WhatsApp", c.whatsAppNo]] as [string, string][]) : []),
+        ...(c?.email ? ([["Email", c.email]] as [string, string][]) : []),
+      ],
+    },
+    refs: [
+      ["Invoice No.", b.invoiceNo],
+      ["Dated", fmtDate(b.date)],
+      ["Mode/Terms of Payment", invoiceStatus(b)],
+      ["Despatched from", "UAE_MAIN STORE"],
+    ],
+    items: b.products.map((l) => ({ description: l.productName, note: `Style: ${l.styleNo}`, qty: l.qty, rate: l.unitPrice, amount: l.amount })),
+    before: [["Total quantity", pcs(sum(b.products, (l) => l.qty))]],
+    totalLabel: "Invoice Total",
+    total: b.invoiceTotal,
+    after: [
+      ["Paid at billing", nf(b.paidAmount ?? 0)],
+      ...(b.receivedAmount ? ([["Received (receipts)", nf(b.receivedAmount)]] as [string, string][]) : []),
+      ...(b.returnAmount
+        ? ([
+            ["Less: returns", nf(b.returnAmount)],
+            ["Net amount", nf(b.netAmount)],
+          ] as [string, string][])
+        : []),
+      refundDue > 0 ? ["Refund due", nf(refundDue)] : ["Balance due", nf(b.balanceAmount)],
+    ],
+    wordsLabel: "Amount Chargeable (in words)",
+    declaration: "We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.",
+  });
 };
 
 export default function BillingScreen() {
@@ -62,7 +86,13 @@ export default function BillingScreen() {
 
   if (!q.data) return <LoadState error={q.error} onRetry={q.reload} />;
   const [bills, customers] = q.data;
-  const print = (b: Billing) => !printBill(b, customers) && toast("Couldn't open the print dialog", "error");
+  const download = (b: Billing) => {
+    try {
+      billPdf(b, customers).save(`Sales_${b.invoiceNo}`);
+    } catch {
+      toast(`Couldn't create the PDF for ${b.invoiceNo}`, "error");
+    }
+  };
 
   return (
     <>
@@ -86,7 +116,7 @@ export default function BillingScreen() {
           onCreated={(b) => {
             setOpen(false);
             q.reload();
-            print(b);
+            download(b);
           }}
         />
       )}
@@ -114,8 +144,8 @@ export default function BillingScreen() {
             <Badge key="st" tone={INVOICE_STATUS_TONE[invoiceStatus(b)]}>
               {invoiceStatus(b)}
             </Badge>,
-            <Button key="p" variant="ghost" size="sm" icon="print" onClick={() => print(b)}>
-              Print
+            <Button key="p" variant="ghost" size="sm" icon="download" onClick={() => download(b)}>
+              PDF
             </Button>,
           ])}
         />
@@ -313,7 +343,7 @@ function BillForm({
       </div>
       <div className="actions">
         <Button variant="success" icon="print" onClick={generate} disabled={busy || !!payErr || !!dateErr}>
-          Generate &amp; print
+          Generate &amp; download
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           Cancel

@@ -6,7 +6,7 @@ const esc = (s: unknown) =>
  * A pop-up would share this tab's thread, so its open print dialog froze the app
  * whenever the user switched back to it. Returns false if the frame couldn't be created.
  */
-export function printDoc(title: string, head: string[], rows: (string | number)[][], extraHtml = ""): boolean {
+export function printDoc(title: string, head: string[], rows: (string | number)[][], extraHtml = "", afterHtml = ""): boolean {
   document.querySelector("iframe[data-print]")?.remove();
   const frame = document.createElement("iframe");
   frame.dataset.print = "";
@@ -28,7 +28,7 @@ export function printDoc(title: string, head: string[], rows: (string | number)[
   <h2>StockLink — ${esc(title)}</h2>
   <div class="m">Generated ${esc(new Date().toLocaleString())}</div>${extraHtml}
   <table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>
-  <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+  <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>${afterHtml}
 </body></html>`);
   w.document.close();
   // Chrome names the saved PDF after the top page, so borrow the invoice title while printing.

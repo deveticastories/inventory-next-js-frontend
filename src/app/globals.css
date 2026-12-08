@@ -115,8 +115,14 @@ input,select,textarea{font:inherit}
 .card-action{display:flex;gap:8px}
 
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
-.row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+/* Fields line up on their input boxes (top), so an error / hint under one field grows downwards
+   instead of lifting that input above its neighbours. Labels stay on one line to keep the boxes level. */
+.row{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
 .row>.field{flex:1;min-width:150px}
+.row>.field>label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* A button next to fields sits level with the inputs: skip the label line (12px × 1.5) + its 6px gap. */
+.row>.field~.btn,.btn.beside-field{align-self:flex-start;margin-top:24px}
+.actions:has(>.field){align-items:flex-start}
 .actions{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap;align-items:center}
 .actions.end{justify-content:flex-end}
 .mt{margin-top:16px}
