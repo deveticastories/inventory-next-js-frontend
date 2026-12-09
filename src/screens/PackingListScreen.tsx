@@ -73,7 +73,7 @@ export default function PackingListScreen() {
 }
 
 function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onCancel: () => void; onCreated: () => void }) {
-  const { toast } = useUI();
+  const { toast, confirm } = useUI();
   const { busy, run } = useSubmit();
   const [date, setDate] = useState(today);
   const [salary, setSalary] = useState("");
@@ -85,6 +85,8 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
   const [prod, setProd] = useState("");
   const [ven, setVen] = useState("");
   const [qty, setQty] = useState("");
+  // Style no of the staged line being edited (style nos are unique within the list).
+  const [editing, setEditing] = useState<string | null>(null);
 
   const base = useApi(() => Promise.all([getAllExpenses(), getPackableProducts()]));
   // Tag each vendor list with the product it was fetched for: while a new product's lookup is in flight,
@@ -108,11 +110,13 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
       : vendorsReady
         ? "No vendor has stock of this product"
         : "Loading vendors…";
-  const staged = (n: string, v: string) => sum(lines.filter((l) => l.product === n && l.vendor === v), (l) => l.qty);
+  // Lines other than the one being edited — its own qty and style no must not count against it.
+  const others = lines.filter((l) => l.style !== editing);
+  const staged = (n: string, v: string) => sum(others.filter((l) => l.product === n && l.vendor === v), (l) => l.qty);
   const stock = vendors.find((v) => v.vendor._id === ven);
   const avail = prod && stock ? stock.availableQty - staged(prod, ven) : null;
   // Older style nos may be lowercase; compare uppercased so "st-201" and "ST-201" clash.
-  const usedStyles = new Set([...lists.flatMap((p) => p.styles.map((s) => s.styleNo)), ...lines.map((l) => l.style)].map((s) => s.toUpperCase()));
+  const usedStyles = new Set([...lists.flatMap((p) => p.styles.map((s) => s.styleNo)), ...others.map((l) => l.style)].map((s) => s.toUpperCase()));
   const styleErr = styleNoError(style) ?? (usedStyles.has(style.trim()) ? `Style no ${style.trim()} is already used` : null);
   // Salary feeds the Transit costing ("salary + selected" expenses), so a silent ₹0 would skew it.
   const salaryErr = triedCreate || salary ? salaryError(salary) : null;
@@ -131,15 +135,50 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
     );
   };
 
+  const resetLine = () => {
+    setEditing(null);
+    setStyle("");
+    setProd("");
+    setVen("");
+    setQty("");
+  };
+
+  const startEdit = (l: Staged) => {
+    setEditing(l.style);
+    setStyle(l.style);
+    setProd(l.product);
+    setVen(l.vendor);
+    setQty(String(l.qty));
+  };
+
   const add = () => {
     const st = style.trim(), q = num(qty);
     if (!st || !prod || !ven || q <= 0) return toast("Fill style, product, vendor and qty", "error");
     if (styleErr) return toast(styleErr, "error");
     if (!Number.isInteger(q)) return toast("Qty must be a whole number", "error");
     if (q > (avail ?? 0)) return toast(`Only ${avail} available`, "error");
-    setLines([...lines, { style: st, product: prod, vendor: ven, vendorName: stock!.vendor.vendorName, qty: q }]);
-    setStyle("");
-    setQty("");
+    const line: Staged = { style: st, product: prod, vendor: ven, vendorName: stock!.vendor.vendorName, qty: q };
+    const save = () => {
+      if (editing) {
+        setLines(lines.map((l) => (l.style === editing ? line : l)));
+        toast(`Style ${st} updated`);
+      } else {
+        setLines([...lines, line]);
+      }
+      // Start the next style from a clean form.
+      resetLine();
+    };
+    // The same product from the same vendor under another style is allowed, but usually a slip — ask first.
+    // An edit that keeps its product and vendor was already confirmed, so it isn't asked again.
+    const was = lines.find((l) => l.style === editing);
+    const dup = was && was.product === prod && was.vendor === ven ? undefined : others.find((l) => l.product === prod && l.vendor === ven);
+    if (!dup) return save();
+    confirm(
+      <>
+        <b>{prod}</b> from <b>{line.vendorName}</b> is already added (style {dup.style}). Are you sure you want to add the same item again?
+      </>,
+      save,
+    );
   };
 
   const create = () => {
@@ -258,23 +297,41 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
             <Input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
           </Field>
           <Button icon="check" onClick={add}>
-            Okay
+            {editing ? "Update" : "Okay"}
           </Button>
+          {editing && (
+            <Button variant="ghost" onClick={resetLine}>
+              Cancel edit
+            </Button>
+          )}
         </div>
         <div className="mt">
           <DataTable
             head={["Date", "Style no", "Product", "Vendor", "Qty", ""]}
             empty="No styles added yet"
             rowKeys={lines.map((l) => l.style)}
-            rows={lines.map((l, x) => [
+            rows={lines.map((l) => [
               fmtDate(date),
               <span key="s" className="mono">{l.style}</span>,
               <b key="p">{l.product}</b>,
               l.vendorName,
               l.qty,
-              <Button key="r" variant="ghost" size="sm" icon="trash" onClick={() => setLines(lines.filter((_, j) => j !== x))}>
-                Remove
-              </Button>,
+              <div key="a" className="actions" style={{ marginTop: 0, gap: 6, flexWrap: "nowrap" }}>
+                <Button variant="ghost" size="sm" icon="edit" onClick={() => startEdit(l)} disabled={editing === l.style}>
+                  {editing === l.style ? "Editing…" : "Edit"}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon="trash"
+                  onClick={() => {
+                    if (editing === l.style) resetLine();
+                    setLines(lines.filter((x) => x.style !== l.style));
+                  }}
+                >
+                  Remove
+                </Button>
+              </div>,
             ])}
           />
         </div>

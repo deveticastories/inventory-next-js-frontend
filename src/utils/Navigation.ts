@@ -56,7 +56,8 @@ export const NAV: NavGroup[] = [
       { href: "/credit-note", label: "Credit Note", icon: "bank" },
       { href: "/payments", label: "Payment Entry", icon: "arrowUp" },
       { href: "/receipts", label: "Receipt Entry", icon: "arrowDown" },
-      { href: "/return-invoices", label: "Return Invoice", icon: "refresh" },
+      // Hidden for now — the screen and its /return-invoices route are kept; uncomment to show it again.
+      // { href: "/return-invoices", label: "Return Invoice", icon: "refresh" },
     ],
   },
   { title: "Analysis", items: [{ href: "/reports", label: "Reports", icon: "chart" }] },

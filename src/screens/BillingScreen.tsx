@@ -134,12 +134,18 @@ export default function BillingScreen() {
             aed(b.netAmount),
             aed(b.paidAmount ?? 0),
             aed(b.receivedAmount),
-            (b.refundDue ?? 0) > 0 ? (
+            (b.refundDue ?? 0) > 0.005 ? (
               <span key="bal" className="amount" title="Refund due to the customer">
                 −{aed(b.refundDue ?? 0)}
               </span>
             ) : (
-              <span key="bal" className={`amount ${b.balanceAmount > BAL_EPS ? "bad" : "ok"}`}>{aed(b.balanceAmount)}</span>
+              <span
+                key="bal"
+                className={`amount ${b.balanceAmount > BAL_EPS ? "bad" : "ok"}`}
+                title={(b.refundedAmount ?? 0) > 0.005 ? `${aed(b.refundedAmount ?? 0)} refunded to the customer` : undefined}
+              >
+                {aed(b.balanceAmount)}
+              </span>
             ),
             <Badge key="st" tone={INVOICE_STATUS_TONE[invoiceStatus(b)]}>
               {invoiceStatus(b)}

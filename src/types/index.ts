@@ -59,6 +59,9 @@ export interface VendorPurchasePosition {
   invoiceNo: string;
   purchaseDate: string;
   qcStatus: QcStatus;
+  /** Vendor's own bill (GST total); older backends may omit it. */
+  actualBilling?: number;
+  /** Payable after QC once QC is done, the GST total before. */
   invoiceAmount: number;
   paidAmount: number;
   balanceAmount: number | null;
@@ -114,6 +117,7 @@ export interface StatementInvoice {
   /** Paid on the invoice itself, separate from receipt entries. */
   paidAmount?: number;
   refundDue?: number;
+  refundedAmount?: number;
 }
 
 export interface CustomerStatement {
@@ -342,6 +346,8 @@ export interface ReturnInvoice {
   toStore?: { _id: string; name: string } | null;
   products: {
     _id: string;
+    /** The invoice line this was returned from. */
+    billingProduct: string;
     styleNo: string;
     productName: string;
     returnedQty: number;
@@ -391,8 +397,10 @@ export interface Billing {
   netAmount: number;
   receivedAmount: number;
   balanceAmount: number;
-  /** Paid more than the net amount after returns — owed back to the customer. */
+  /** Paid more than the net amount after returns and not yet given back to the customer. */
   refundDue?: number;
+  /** Overpayment already settled with the customer by returns (cash, bank or credit). */
+  refundedAmount?: number;
   isPaid?: boolean;
   paidStatus?: BillingPaidStatus;
   /** Paid at billing time (separate from receipt entries). */

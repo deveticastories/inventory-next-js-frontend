@@ -17,17 +17,26 @@ export const purchaseOptions = (purchases: PurchaseEntry[]) =>
   purchases.map((p) => ({ value: p._id, label: `${p.invoiceNo} — ${vendorName(p.vendor)} (${fmtDate(p.purchaseDate)})` }));
 
 /* Customer invoice payment position (amounts come from the API). */
-type Payable = { paidAmount?: number; receivedAmount: number; balanceAmount: number; refundDue?: number };
+type Payable = { paidAmount?: number; receivedAmount: number; balanceAmount: number; refundDue?: number; refundedAmount?: number };
 
 /** Everything the customer has paid: on the invoice itself + receipt entries. */
 export const totalPaid = (b: Payable) => (b.paidAmount ?? 0) + b.receivedAmount;
 
-export type InvoiceStatus = "Refund due" | "Paid" | "Partial" | "Unpaid";
+export type InvoiceStatus = "Refund due" | "Refunded" | "Paid" | "Partial" | "Unpaid";
 
+/** "Refund due" only while an overpayment is still unreturned; one settled by a return reads "Refunded". */
 export const invoiceStatus = (b: Payable): InvoiceStatus =>
-  (b.refundDue ?? 0) > 0.005 ? "Refund due" : totalPaid(b) <= 0 ? "Unpaid" : b.balanceAmount > BAL_EPS ? "Partial" : "Paid";
+  (b.refundDue ?? 0) > 0.005
+    ? "Refund due"
+    : (b.refundedAmount ?? 0) > 0.005 && b.balanceAmount <= BAL_EPS
+      ? "Refunded"
+      : totalPaid(b) <= 0
+        ? "Unpaid"
+        : b.balanceAmount > BAL_EPS
+          ? "Partial"
+          : "Paid";
 
-export const INVOICE_STATUS_TONE = { "Refund due": "info", Paid: "ok", Partial: "warn", Unpaid: "neutral" } as const;
+export const INVOICE_STATUS_TONE = { "Refund due": "info", Refunded: "ok", Paid: "ok", Partial: "warn", Unpaid: "neutral" } as const;
 
 /** Dropdown options for customer invoices. */
 export const billingOptions = (bills: Billing[]) =>

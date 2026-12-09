@@ -110,6 +110,8 @@ function Transit({
   };
 
   const movable = c ? c.styles.filter((s) => !s.moved).map((s) => s._id) : [];
+  // Expense rec. / pc per row = the card's expense recommendation split evenly across the styles listed.
+  const expenseRecPerStyle = c && c.styles.length ? c.expenseRecommendationAED / c.styles.length : 0;
 
   return (
     <>
@@ -193,7 +195,7 @@ function Transit({
                 inr(s.unitRateINR),
                 aed(s.perPcAED),
                 s.qty,
-                aed(s.expenseRecAED),
+                aed(expenseRecPerStyle),
                 <span key="u" className="amount">{aed(s.updatedUnitRateAED)}</span>,
                 <span key="sp" className="amount ok">{aed(s.sellingPriceAED)}</span>,
                 s.moved ? <Badge key="st" tone="ok">In UAE store</Badge> : <Badge key="st" tone="warn">Pending</Badge>,

@@ -6,7 +6,7 @@ import Button from "@/components/Button";
 import Card from "@/components/Card";
 import Combo from "@/components/Combo";
 import DataTable from "@/components/DataTable";
-import { Field, Input, Select } from "@/components/Field";
+import { Field, Input, Select, Value } from "@/components/Field";
 import ListBlock, { useListFilter } from "@/components/ListBlock";
 import LoadState from "@/components/LoadState";
 import Modal from "@/components/Modal";
@@ -18,10 +18,19 @@ import { useUI } from "@/components/UIProvider";
 import { useApi } from "@/hooks/useApi";
 import { useSubmit } from "@/hooks/useSubmit";
 import { getAllBillings } from "@/services/BillingServices";
-import { createReturn, getReturnable, getUaeMainStock, getUaeReturnStock, moveReturnToMain } from "@/services/UaeStoreServices";
-import type { RefundMode, Returnable, ReturnReason, ReturnType, UaeReturnRow } from "@/types";
+import {
+  createReturn,
+  getAllReturnInvoices,
+  getReturnable,
+  getUaeMainStock,
+  getUaeReturnStock,
+  moveReturnToMain,
+  updateReturn,
+} from "@/services/UaeStoreServices";
+import { returnPdf } from "@/screens/ReturnInvoiceScreen";
+import type { RefundMode, Returnable, ReturnInvoice, ReturnReason, ReturnType, UaeReturnRow } from "@/types";
 import { billingOptions, REFUND_MODES } from "@/utils/Display";
-import { aed, byDateDesc, fmtDate, hit, num } from "@/utils/Format";
+import { aed, byDateDesc, fmtDate, hit, isoDay, num, sum, today } from "@/utils/Format";
 
 type Sort = "date" | "style" | "product";
 const cmp =
@@ -30,14 +39,26 @@ const cmp =
     s === "style" ? a.styleNo.localeCompare(b.styleNo) : s === "product" ? a.productName.localeCompare(b.productName) : byDateDesc(date(a), date(b));
 
 export default function UaeStoreScreen() {
+  const { toast } = useUI();
   const [tab, setTab] = useState<"main" | "ret">("main");
   const [modal, setModal] = useState<"return" | "transfer" | null>(null);
+  const [editing, setEditing] = useState<ReturnInvoice | null>(null);
   const mainF = useListFilter<Sort>("date");
   const retF = useListFilter<Sort>("date");
-  const q = useApi(() => Promise.all([getUaeMainStock(), getUaeReturnStock()]));
+  const q = useApi(() => Promise.all([getUaeMainStock(), getUaeReturnStock(), getAllReturnInvoices()]));
 
   if (!q.data) return <LoadState error={q.error} onRetry={q.reload} />;
-  const [main, ret] = q.data;
+  const [main, ret, returns] = q.data;
+  // Each return-store row is one style of a return (RET-xxxx); edit and PDF work on that whole return.
+  const returnOf = new Map(returns.map((r) => [r._id, r]));
+
+  const download = (r: ReturnInvoice) => {
+    try {
+      returnPdf(r).save(`Return_${r.returnNo}`);
+    } catch {
+      toast("Couldn't create the PDF", "error");
+    }
+  };
 
   return (
     <>
@@ -114,7 +135,7 @@ export default function UaeStoreScreen() {
                 ["product", "Sort: Product name"],
               ]}
               empty="No returns yet"
-              head={["Invoice no", "Style no", "Product", "Returned qty", "Reason", "Invoice value", "Updated invoice value", "In store"]}
+              head={["Invoice no", "Style no", "Product", "Returned qty", "Reason", "Invoice value", "Updated invoice value", "In store", ""]}
               rows={ret.data
                 .filter((x) => hit(retF.q, x.styleNo, x.productName))
                 .sort(cmp(retF.s, (x) => x.returnDate))
@@ -127,6 +148,28 @@ export default function UaeStoreScreen() {
                   aed(x.invoiceValue),
                   aed(x.updatedInvoiceValue),
                   x.inStore,
+                  <div key="a" className="actions" style={{ marginTop: 0, gap: 6, flexWrap: "nowrap" }}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon="edit"
+                      disabled={!returnOf.has(x.returnId)}
+                      title={`Edit ${x.returnNo}`}
+                      onClick={() => setEditing(returnOf.get(x.returnId) ?? null)}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon="download"
+                      disabled={!returnOf.has(x.returnId)}
+                      title={`Credit note ${x.returnNo}`}
+                      onClick={() => download(returnOf.get(x.returnId)!)}
+                    >
+                      PDF
+                    </Button>
+                  </div>,
                 ])}
             />
           </Card>
@@ -135,6 +178,7 @@ export default function UaeStoreScreen() {
 
       {modal === "return" && <ReturnModal onClose={() => setModal(null)} onDone={q.reload} />}
       {modal === "transfer" && <TransferMainModal rows={ret.data} onClose={() => setModal(null)} onDone={q.reload} />}
+      {editing && <EditReturnModal key={editing._id} r={editing} onClose={() => setEditing(null)} onDone={q.reload} />}
     </>
   );
 }
@@ -314,6 +358,142 @@ function ReturnModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
           />
         </div>
       )}
+    </Modal>
+  );
+}
+
+/** Pieces of a return line already moved back to UAE_MAIN STORE. */
+const movedOf = (p: ReturnInvoice["products"][number]) => p.returnedQty - p.inStore;
+
+function EditReturnModal({ r, onClose, onDone }: { r: ReturnInvoice; onClose: () => void; onDone: () => void }) {
+  const { toast } = useUI();
+  const { busy, run } = useSubmit();
+  const [date, setDate] = useState(isoDay(r.returnDate));
+  const [reason, setReason] = useState<ReturnReason>(r.reason);
+  // Returns booked before refund modes existed were settled against the invoice balance.
+  const [refundMode, setRefundMode] = useState<RefundMode>(r.refundMode ?? "Credit Adjustment");
+  const [remarks, setRemarks] = useState(r.remarks ?? "");
+  const [qtys, setQtys] = useState<Record<string, string>>(() => Object.fromEntries(r.products.map((p) => [p._id, String(p.returnedQty)])));
+  const rq = useApi<Returnable | null>(() => (r.invoice ? getReturnable(r.invoice._id) : Promise.resolve(null)), [r.invoice?._id]);
+
+  if (r.invoice && !rq.data)
+    return (
+      <Modal title={`Edit return ${r.returnNo}`} onClose={onClose}>
+        <LoadState error={rq.error} onRetry={rq.reload} />
+      </Modal>
+    );
+
+  // Still returnable on the invoice per line; this return's own qty can grow by that much.
+  const returnable = new Map((rq.data?.products ?? []).map((l) => [l.billingProduct, l.returnableQty]));
+  const maxOf = (p: ReturnInvoice["products"][number]) => p.returnedQty + (returnable.get(p.billingProduct) ?? 0);
+  const qtyErr = (p: ReturnInvoice["products"][number]) => {
+    const raw = (qtys[p._id] ?? "").trim(), q = num(raw);
+    if (!raw || !Number.isInteger(q) || q < 1) return "Enter a whole qty of 1 or more";
+    if (q < movedOf(p)) return `At least ${movedOf(p)} — already moved to UAE_MAIN STORE`;
+    if (q > maxOf(p)) return `At most ${maxOf(p)} — the invoiced qty left to return`;
+    return null;
+  };
+  const minDate = r.invoice ? isoDay(r.invoice.date) : undefined;
+  const dateErr = !date
+    ? "Pick the return date"
+    : minDate && date < minDate
+      ? "Return date can't be before the invoice date"
+      : date > today()
+        ? "Return date can't be in the future"
+        : null;
+  const anyMoved = r.products.some((p) => movedOf(p) > 0);
+  const reasonErr =
+    reason === "Damage" && r.reason !== "Damage" && anyMoved ? "Some pieces were already moved to UAE_MAIN STORE, so this return can't be marked Damage" : null;
+  const hasErr = !!(dateErr || reasonErr || r.products.some(qtyErr));
+  const qtyOf = (p: ReturnInvoice["products"][number]) => (qtyErr(p) ? p.returnedQty : num(qtys[p._id]!));
+  const oldTotal = sum(r.products, (p) => p.returnValue);
+  const newTotal = sum(r.products, (p) => qtyOf(p) * p.unitPrice);
+
+  const submit = () => {
+    if (hasErr) return toast(dateErr ?? reasonErr ?? "Fix the return qty", "error");
+    const changedLines = r.products.filter((p) => num(qtys[p._id]!) !== p.returnedQty).map((p) => ({ _id: p._id, qty: num(qtys[p._id]!) }));
+    run(async () => {
+      await updateReturn(r._id, {
+        reason,
+        refundMode,
+        remarks: remarks.trim(),
+        returnDate: date,
+        ...(changedLines.length && { products: changedLines }),
+      });
+      toast(`${r.returnNo} updated`);
+      onDone();
+      onClose();
+    });
+  };
+
+  return (
+    <Modal
+      title={`Edit return ${r.returnNo}`}
+      subtitle={`Against invoice ${r.invoiceNo}${r.invoice?.customer ? ` · ${r.invoice.customer.name}` : ""}`}
+      onClose={onClose}
+      width={780}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button icon="check" onClick={submit} disabled={busy || hasErr}>
+            Save changes
+          </Button>
+        </>
+      }
+    >
+      <div className="grid">
+        <Field label="Return date" error={dateErr}>
+          <Input type="date" value={date} min={minDate} max={today()} onChange={(e) => setDate(e.target.value)} aria-invalid={!!dateErr} />
+        </Field>
+        <Field label="Reason" error={reasonErr}>
+          <Select value={reason} onChange={(e) => setReason(e.target.value as ReturnReason)} options={["Damage", "Size issue", "Other"]} />
+        </Field>
+        <Field label="Refund mode" hint="How the returned value is settled">
+          <Select value={refundMode} onChange={(e) => setRefundMode(e.target.value as RefundMode)} options={REFUND_MODES} />
+        </Field>
+        <Field label="Remarks (optional)">
+          <Input value={remarks} maxLength={500} placeholder="e.g. Stitching defect" onChange={(e) => setRemarks(e.target.value)} />
+        </Field>
+      </div>
+      <div className="mt">
+        <DataTable
+          head={["Style no", "Product", "Moved to main", "Return qty", "Unit rate", "Line total"]}
+          rowKeys={r.products.map((p) => p._id)}
+          rows={r.products.map((p) => {
+            const err = qtyErr(p);
+            return [
+              <span key="s" className="mono">{p.styleNo}</span>,
+              p.productName,
+              movedOf(p),
+              <div key="q">
+                <Input
+                  className={`sm ${err ? "input-error" : ""}`}
+                  type="number"
+                  min={Math.max(1, movedOf(p))}
+                  max={maxOf(p)}
+                  value={qtys[p._id] ?? ""}
+                  aria-invalid={!!err}
+                  onChange={(e) => setQtys({ ...qtys, [p._id]: e.target.value })}
+                />
+                {err && <small className="field-error">{err}</small>}
+              </div>,
+              aed(p.unitPrice),
+              aed(qtyOf(p) * p.unitPrice),
+            ];
+          })}
+        />
+      </div>
+      <div className="grid mt">
+        <Field label="Return total">
+          <Value strong>
+            {aed(newTotal)}
+            {Math.abs(newTotal - oldTotal) > 0.005 && <small className="muted"> (was {aed(oldTotal)})</small>}
+          </Value>
+        </Field>
+      </div>
+      <Notice>Saving updates the invoice&apos;s returns, net amount and balance.</Notice>
     </Modal>
   );
 }

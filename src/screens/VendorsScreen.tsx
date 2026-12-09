@@ -229,13 +229,14 @@ function VendorDetail({ id, onBack }: { id: string; onBack: () => void }) {
 
       <Card title="Last purchase details" icon="cart">
         <DataTable
-          head={["Invoice no", "Date", "Invoice amount", "Paid amount", "Balance amount", "Status"]}
+          head={["Invoice no", "Date", "Actual billing", "Invoice amount", "Paid amount", "Balance amount", "Status"]}
           rowKeys={purchases.map((p) => p._id)}
           rows={purchases.map((p) => {
             const qc = p.qcStatus === "Done";
             return [
               <span key="i" className="mono">{p.invoiceNo}</span>,
               fmtDate(p.purchaseDate),
+              p.actualBilling != null ? inr(p.actualBilling) : "—",
               inr(p.invoiceAmount),
               inr(p.paidAmount),
               qc && p.balanceAmount !== null ? <span key="b" className="amount">{inr(p.balanceAmount)}</span> : "—",

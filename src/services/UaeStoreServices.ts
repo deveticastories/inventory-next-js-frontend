@@ -34,3 +34,15 @@ export const moveReturnToMain = (input: { returnId: string; returnProduct: strin
   api.post(ENDPOINTS.uaeStore.moveToMain, input);
 
 export const deleteReturn = (id: string) => api.delete(ENDPOINTS.uaeStore.byId(id));
+
+export interface UpdateReturnInput {
+  reason?: ReturnReason;
+  refundMode?: RefundMode;
+  remarks?: string;
+  returnDate?: string;
+  /** Return lines by id with the corrected returned qty. */
+  products?: { _id: string; qty: number }[];
+}
+
+/** Edits a booked return; the invoice's return, net and balance amounts are recomputed. */
+export const updateReturn = (id: string, input: UpdateReturnInput) => api.put(ENDPOINTS.uaeStore.byId(id), input);
