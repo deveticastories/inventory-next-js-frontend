@@ -109,8 +109,11 @@ function Transit({
     );
   };
 
-  const movable = c ? c.styles.filter((s) => !s.moved).map((s) => s._id) : [];
-  // Expense rec. / pc per row = the card's expense recommendation split evenly across the styles listed.
+  // Styles already transferred drop off the table; only those still to move are listed.
+  const pending = c ? c.styles.filter((s) => !s.moved) : [];
+  const movable = pending.map((s) => s._id);
+  const movedCount = c ? c.styles.length - pending.length : 0;
+  // Expense rec. / pc per row = the card's expense recommendation split evenly across all the list's styles.
   const expenseRecPerStyle = c && c.styles.length ? c.expenseRecommendationAED / c.styles.length : 0;
 
   return (
@@ -179,14 +182,13 @@ function Transit({
                 "Expense rec. / pc (AED)",
                 "Updated unit rate (AED)",
                 `Selling price (AED, +${c.profitPercent}%)`,
-                "Status",
               ]}
-              rowKeys={c.styles.map((s) => s._id)}
-              rows={c.styles.map((s) => [
+              empty={c.styles.length ? "All styles have been transferred to UAE_MAIN STORE" : "No styles in this packing list"}
+              rowKeys={pending.map((s) => s._id)}
+              rows={pending.map((s) => [
                 <input
                   key="c"
                   type="checkbox"
-                  disabled={s.moved}
                   checked={sel.includes(s._id)}
                   onChange={(e) => setSel(e.target.checked ? [...sel, s._id] : sel.filter((i) => i !== s._id))}
                 />,
@@ -198,13 +200,17 @@ function Transit({
                 aed(expenseRecPerStyle),
                 <span key="u" className="amount">{aed(s.updatedUnitRateAED)}</span>,
                 <span key="sp" className="amount ok">{aed(s.sellingPriceAED)}</span>,
-                s.moved ? <Badge key="st" tone="ok">In UAE store</Badge> : <Badge key="st" tone="warn">Pending</Badge>,
               ])}
             />
             <div className="actions">
-              <Button iconRight="arrowRight" onClick={toUae} disabled={busy}>
+              <Button iconRight="arrowRight" onClick={toUae} disabled={busy || !movable.length}>
                 Transfer selected to UAE Store
               </Button>
+              {movedCount > 0 && (
+                <Badge tone="ok">
+                  {movedCount} of {c.styles.length} style(s) already in UAE_MAIN STORE
+                </Badge>
+              )}
             </div>
             <p className="formula">
               <Icon name="info" size={14} />

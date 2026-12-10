@@ -15,8 +15,9 @@ import { useUI } from "@/components/UIProvider";
 import { useApi } from "@/hooks/useApi";
 import { useSubmit } from "@/hooks/useSubmit";
 import { createVendor, getAllVendors, getVendorDetails } from "@/services/VendorServices";
-import type { Vendor } from "@/types";
-import { BAL_EPS, fmtDate, initials, inr } from "@/utils/Format";
+import type { Vendor, VendorLedgerEntry } from "@/types";
+import { BAL_EPS, fmtDate, initials, inr, isoDay, today } from "@/utils/Format";
+import { vendorLedgerPdf } from "@/utils/VendorLedgerPdf";
 import {
   ACCOUNT_NO_MAX,
   accountNoError,
@@ -191,8 +192,18 @@ export default function VendorsScreen() {
   );
 }
 
+const LEDGER_HEAD = ["Date", "Entry", "Reference", "Payable (+)", "Discount (−)", "Paid (−)", "Running outstanding"];
+
+const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9-]+/g, "_").replace(/^_+|_+$/g, "");
+
 function VendorDetail({ id, onBack }: { id: string; onBack: () => void }) {
+  const { toast } = useUI();
   const q = useApi(() => getVendorDetails(id), [id]);
+  const [search, setSearch] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  /** Checked rows, by their index in the payment history. */
+  const [checked, setChecked] = useState<Set<number>>(new Set());
   const back = (
     <Button variant="ghost" icon="arrowLeft" onClick={onBack}>
       All vendors
@@ -206,6 +217,52 @@ function VendorDetail({ id, onBack }: { id: string; onBack: () => void }) {
       </>
     );
   const { vendor: v, outstandingAmount, purchases, paymentHistory } = q.data;
+
+  const rangeErr = from && to && from > to ? "From date must be on or before the To date." : "";
+  const term = search.trim().toLowerCase();
+  const shown = paymentHistory
+    .map((l, i) => ({ l, i }))
+    .filter(({ l }) => {
+      const day = isoDay(l.date);
+      return (
+        (!term || l.reference.toLowerCase().includes(term) || l.type.toLowerCase().includes(term)) &&
+        (rangeErr || ((!from || day >= from) && (!to || day <= to)))
+      );
+    });
+  const filtered = !!(term || from || to);
+  // Only rows still visible under the current filters count as checked.
+  const picked = shown.filter(({ i }) => checked.has(i));
+  const allPicked = shown.length > 0 && picked.length === shown.length;
+
+  const toggle = (i: number, on: boolean) => {
+    const next = new Set(checked);
+    if (on) next.add(i);
+    else next.delete(i);
+    setChecked(next);
+  };
+  const toggleAll = (on: boolean) => {
+    const next = new Set(checked);
+    shown.forEach(({ i }) => (on ? next.add(i) : next.delete(i)));
+    setChecked(next);
+  };
+  const clear = () => {
+    setSearch("");
+    setFrom("");
+    setTo("");
+  };
+
+  const download = (entries: VendorLedgerEntry[]) => {
+    const period = !rangeErr && (from || to) ? `${from ? fmtDate(from) : "Start"} to ${to ? fmtDate(to) : fmtDate(today())}` : "All dates";
+    const name =
+      entries.length === 1
+        ? `${fileSafe(v.vendorName)}_${fileSafe(entries[0]!.reference) || "Entry"}_${isoDay(entries[0]!.date)}`
+        : `${fileSafe(v.vendorName)}_Payment_History_${today()}`;
+    try {
+      vendorLedgerPdf(v, entries, period).save(name);
+    } catch {
+      toast("Couldn't create the PDF", "error");
+    }
+  };
 
   return (
     <>
@@ -229,7 +286,7 @@ function VendorDetail({ id, onBack }: { id: string; onBack: () => void }) {
 
       <Card title="Last purchase details" icon="cart">
         <DataTable
-          head={["Invoice no", "Date", "Actual billing", "Invoice amount", "Paid amount", "Balance amount", "Status"]}
+          head={["Invoice no", "Date", "Actual billing", "Payable amount", "Paid amount", "Balance amount", "Status"]}
           rowKeys={purchases.map((p) => p._id)}
           rows={purchases.map((p) => {
             const qc = p.qcStatus === "Done";
@@ -246,19 +303,71 @@ function VendorDetail({ id, onBack }: { id: string; onBack: () => void }) {
         />
       </Card>
 
-      <Card title="Payment history" icon="clock">
-        <DataTable
-          head={["Date", "Entry", "Reference", "Payable (+)", "Discount (−)", "Paid (−)", "Running outstanding"]}
-          rows={paymentHistory.map((l) => [
-            fmtDate(l.date),
-            <Badge key="t" tone={l.payable ? "warn" : "ok"}>{l.type}</Badge>,
-            <span key="r" className="mono">{l.reference}</span>,
-            l.payable ? inr(l.payable) : "",
-            l.discount ? inr(l.discount) : "",
-            l.paid ? inr(l.paid) : "",
-            <span key="run" className="amount">{inr(l.runningOutstanding)}</span>,
-          ])}
-        />
+      <Card
+        title="Payment history"
+        icon="clock"
+        action={
+          <div className="actions" style={{ marginTop: 0, gap: 6 }}>
+            {filtered && (
+              <Button variant="ghost" size="sm" icon="x" onClick={clear}>
+                Clear filters
+              </Button>
+            )}
+            <Button size="sm" icon="download" disabled={!picked.length} onClick={() => download(picked.map(({ l }) => l))}>
+              Download selected{picked.length ? ` (${picked.length})` : ""}
+            </Button>
+          </div>
+        }
+      >
+        <div className="grid">
+          <Field label="Search">
+            <Input value={search} placeholder="Search by reference or entry type…" onChange={(e) => setSearch(e.target.value)} />
+          </Field>
+          <Field label="From date">
+            <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+          </Field>
+          <Field label="To date" error={rangeErr}>
+            <Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+          </Field>
+        </div>
+        <div className="mt">
+          <DataTable
+            head={[
+              <input
+                key="all"
+                type="checkbox"
+                aria-label="Select all entries"
+                checked={allPicked}
+                disabled={!shown.length}
+                ref={(el) => {
+                  if (el) el.indeterminate = picked.length > 0 && !allPicked;
+                }}
+                onChange={(e) => toggleAll(e.target.checked)}
+              />,
+              ...LEDGER_HEAD,
+              "",
+            ]}
+            empty={filtered ? "No matching entries found" : "No payment history yet"}
+            rowKeys={shown.map(({ i }) => i)}
+            rows={shown.map(({ l, i }) => [
+              <input
+                key="c"
+                type="checkbox"
+                aria-label={`Select ${l.reference}`}
+                checked={checked.has(i)}
+                onChange={(e) => toggle(i, e.target.checked)}
+              />,
+              fmtDate(l.date),
+              <Badge key="t" tone={l.payable ? "warn" : "ok"}>{l.type}</Badge>,
+              <span key="r" className="mono">{l.reference}</span>,
+              l.payable ? inr(l.payable) : "",
+              l.discount ? inr(l.discount) : "",
+              l.paid ? inr(l.paid) : "",
+              <span key="run" className="amount">{inr(l.runningOutstanding)}</span>,
+              <Button key="d" variant="ghost" size="sm" icon="download" title="Download PDF" aria-label="Download PDF" onClick={() => download([l])} />,
+            ])}
+          />
+        </div>
       </Card>
     </>
   );

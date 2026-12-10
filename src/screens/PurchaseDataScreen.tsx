@@ -76,6 +76,7 @@ export default function PurchaseDataScreen() {
           <StatGrid>
             <StatCard label="Vendor" value={vendorName(data.purchaseEntry.vendor)} icon="truck" tone="primary" />
             <StatCard label="Available qty after QC" value={data.summary.availableQtyAfterQC} icon="box" tone="info" />
+            <StatCard label="Actual bill amount" value={data.purchaseEntry.totalIncludingGST} format={inr} icon="receipt" tone="primary" hint="Vendor's bill incl. GST" />
             <StatCard label="Damaged qty" value={data.summary.damagedQty} icon="alert" tone="danger" />
             <StatCard label="Payable after QC" value={data.summary.payableAfterQC} format={inr} icon="rupee" tone="success" />
           </StatGrid>

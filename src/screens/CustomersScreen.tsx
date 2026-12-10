@@ -5,7 +5,7 @@ import Button from "@/components/Button";
 import Card from "@/components/Card";
 import DataTable from "@/components/DataTable";
 import { Field, Input, RequiredLegend } from "@/components/Field";
-import ListBlock, { useListFilter } from "@/components/ListBlock";
+import Icon from "@/components/Icon";
 import LoadState from "@/components/LoadState";
 import PageHeader from "@/components/PageHeader";
 import PhoneInput from "@/components/PhoneInput";
@@ -16,8 +16,10 @@ import { useSubmit } from "@/hooks/useSubmit";
 import { ApiError } from "@/services/ApiClient";
 import { getAllBillings } from "@/services/BillingServices";
 import { createCustomer, getAllCustomers, getCustomerStatement, type StatementFilter } from "@/services/CustomerServices";
-import { totalPaid } from "@/utils/Display";
-import { aed, BAL_EPS, fmtDate, initials } from "@/utils/Format";
+import { getAllReturnInvoices } from "@/services/UaeStoreServices";
+import type { ReturnInvoice, StatementInvoice } from "@/types";
+import { customerStatementPdf } from "@/utils/CustomerStatementPdf";
+import { aed, BAL_EPS, byDateDesc, fmtDate, initials, isoDay, today } from "@/utils/Format";
 import { emailError, fullPhone, NAME_INVALID_CHARS, nameError, type PhoneCountry, phoneError, samePhone } from "@/utils/Validation";
 
 // Billing is in AED, so new customers default to a UAE number.
@@ -172,11 +174,21 @@ export default function CustomersScreen() {
 
 const STATUS: Record<"all" | "paid" | "out", StatementFilter> = { all: "all", paid: "paid", out: "outstanding" };
 
+const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9-]+/g, "_").replace(/^_+|_+$/g, "");
+
 function CustomerDetail({ id, onBack }: { id: string; onBack: () => void }) {
-  const filter = useListFilter<"all" | "paid" | "out">("all");
-  const q = useApi(() => getCustomerStatement(id, STATUS[filter.s]), [id, filter.s]);
+  const { toast } = useUI();
+  const [status, setStatus] = useState<"all" | "paid" | "out">("all");
+  const [search, setSearch] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  /** Checked invoices, by id. */
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const q = useApi(() => getCustomerStatement(id, STATUS[status]), [id, status]);
   // invoice count is over every invoice, not just the filtered statement
   const all = useApi(() => getAllBillings(id), [id]);
+  // Return dates aren't on the statement; look them up from the return invoices.
+  const returns = useApi(getAllReturnInvoices);
   const back = (
     <Button variant="ghost" icon="arrowLeft" onClick={onBack}>
       All customers
@@ -190,6 +202,54 @@ function CustomerDetail({ id, onBack }: { id: string; onBack: () => void }) {
       </>
     );
   const { customer: c, outstandingAmount, invoices } = q.data;
+  const returnsOf = new Map<string, ReturnInvoice[]>();
+  for (const r of returns.data ?? []) {
+    const key = r.invoice?._id ?? r.invoiceNo;
+    returnsOf.set(key, [...(returnsOf.get(key) ?? []), r]);
+  }
+  /** Latest return first; several returns on one invoice show every date. */
+  const returnDates = (inv: { _id: string; invoiceNo: string }) =>
+    [...(returnsOf.get(inv._id) ?? returnsOf.get(inv.invoiceNo) ?? [])].sort((a, b) => byDateDesc(a.returnDate, b.returnDate)).map((r) => fmtDate(r.returnDate));
+
+  const rangeErr = from && to && from > to ? "From date must be on or before the To date." : "";
+  const term = search.trim().toLowerCase();
+  const shown = invoices.filter((b) => {
+    const day = isoDay(b.date);
+    return (!term || b.invoiceNo.toLowerCase().includes(term)) && (rangeErr || ((!from || day >= from) && (!to || day <= to)));
+  });
+  const filtered = !!(term || from || to || status !== "all");
+  // Only invoices still visible under the current filters count as checked.
+  const picked = shown.filter((b) => checked.has(b._id));
+  const allPicked = shown.length > 0 && picked.length === shown.length;
+
+  const toggle = (key: string, on: boolean) => {
+    const next = new Set(checked);
+    if (on) next.add(key);
+    else next.delete(key);
+    setChecked(next);
+  };
+  const toggleAll = (on: boolean) => {
+    const next = new Set(checked);
+    shown.forEach((b) => (on ? next.add(b._id) : next.delete(b._id)));
+    setChecked(next);
+  };
+  const clear = () => {
+    setStatus("all");
+    setSearch("");
+    setFrom("");
+    setTo("");
+  };
+
+  const download = (list: StatementInvoice[]) => {
+    const period = !rangeErr && (from || to) ? `${from ? fmtDate(from) : "Start"} to ${to ? fmtDate(to) : fmtDate(today())}` : "All dates";
+    const name =
+      list.length === 1 ? `${fileSafe(c.name)}_Statement_${fileSafe(list[0]!.invoiceNo)}` : `${fileSafe(c.name)}_Statement_${today()}`;
+    try {
+      customerStatementPdf(c, list, returnDates, period).save(name);
+    } catch {
+      toast("Couldn't create the PDF", "error");
+    }
+  };
 
   return (
     <>
@@ -199,26 +259,99 @@ function CustomerDetail({ id, onBack }: { id: string; onBack: () => void }) {
         <StatCard label="Invoices" value={all.data?.length ?? "—"} icon="receipt" tone="primary" />
         <StatCard label="WhatsApp" value={c.whatsAppNo || "—"} icon="phone" tone="success" />
       </StatGrid>
-      <Card title="Statement" icon="file">
-        <ListBlock
-          title={`Customer statement — ${c.name}`}
-          filter={filter}
-          sorts={[
-            ["all", "Show: All invoices"],
-            ["paid", "Show: Paid invoices"],
-            ["out", "Show: Outstanding invoices"],
-          ]}
-          head={["Invoice no", "Invoice date", "Invoice amount", "Received amount", "Balance amount", "Refund due"]}
-          rowKeys={invoices.map((b) => b._id)}
-          rows={invoices.map((b) => [
-            <span key="n" className="mono">{b.invoiceNo}</span>,
-            fmtDate(b.date),
-            aed(b.netAmount),
-            aed(totalPaid(b)),
-            <span key="b" className="amount">{aed(b.balanceAmount)}</span>,
-            (b.refundDue ?? 0) > 0 ? <b key="r">{aed(b.refundDue ?? 0)}</b> : "—",
-          ])}
-        />
+      <Card
+        title="Statement"
+        icon="file"
+        action={
+          <div className="actions" style={{ marginTop: 0, gap: 6 }}>
+            {filtered && (
+              <Button variant="ghost" size="sm" icon="x" onClick={clear}>
+                Clear filters
+              </Button>
+            )}
+            <Button size="sm" icon="download" disabled={!picked.length} onClick={() => download(picked)}>
+              Download selected{picked.length ? ` (${picked.length})` : ""}
+            </Button>
+          </div>
+        }
+      >
+        <div className="grid">
+          <Field label="Search">
+            <Input value={search} placeholder="Search by invoice no…" onChange={(e) => setSearch(e.target.value)} />
+          </Field>
+          <Field label="From date">
+            <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+          </Field>
+          <Field label="To date" error={rangeErr}>
+            <Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+          </Field>
+          <Field label="Show">
+            <div className="select-wrap">
+              <select className="input" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+                <option value="all">All invoices</option>
+                <option value="paid">Paid invoices</option>
+                <option value="out">Outstanding invoices</option>
+              </select>
+              <Icon name="chevronDown" size={16} className="select-caret" />
+            </div>
+          </Field>
+        </div>
+        <div className="mt">
+          <DataTable
+            head={[
+              <input
+                key="all"
+                type="checkbox"
+                aria-label="Select all invoices"
+                checked={allPicked}
+                disabled={!shown.length}
+                ref={(el) => {
+                  if (el) el.indeterminate = picked.length > 0 && !allPicked;
+                }}
+                onChange={(e) => toggleAll(e.target.checked)}
+              />,
+              "Invoice no",
+              "Invoice date",
+              "Invoice amount",
+              "Received amount",
+              "Balance",
+              "Return date",
+              "Return value",
+              "Paid amount",
+              "",
+            ]}
+            empty={filtered ? "No matching invoices found" : "No invoices yet"}
+            rowKeys={shown.map((b) => b._id)}
+            rows={shown.map((b) => {
+              const dates = b.returnAmount > 0 ? returnDates(b) : [];
+              return [
+                <input
+                  key="c"
+                  type="checkbox"
+                  aria-label={`Select ${b.invoiceNo}`}
+                  checked={checked.has(b._id)}
+                  onChange={(e) => toggle(b._id, e.target.checked)}
+                />,
+                <span key="n" className="mono">{b.invoiceNo}</span>,
+                fmtDate(b.date),
+                aed(b.invoiceTotal),
+                // Receipt entries after billing; the amount paid at billing is in Paid amount.
+                aed(b.receivedAmount),
+                <span
+                  key="b"
+                  className="amount"
+                  title={(b.refundedAmount ?? 0) > 0.005 ? `${aed(b.refundedAmount ?? 0)} refunded to the customer on return` : undefined}
+                >
+                  {aed(b.balanceAmount)}
+                </span>,
+                dates.length ? dates.join(", ") : b.returnAmount > 0 && !returns.data && !returns.error ? "…" : "—",
+                b.returnAmount > 0 ? <span key="rv" className="amount bad">{aed(b.returnAmount)}</span> : "—",
+                aed(b.paidAmount ?? 0),
+                <Button key="d" variant="ghost" size="sm" icon="download" title="Download PDF" aria-label="Download PDF" onClick={() => download([b])} />,
+              ];
+            })}
+          />
+        </div>
       </Card>
     </>
   );

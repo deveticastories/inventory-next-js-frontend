@@ -16,7 +16,8 @@ import StatCard, { StatGrid } from "@/components/StatCard";
 import { useUI } from "@/components/UIProvider";
 import { useApi } from "@/hooks/useApi";
 import { getAllReturnInvoices } from "@/services/UaeStoreServices";
-import type { RefundMode, ReturnInvoice } from "@/types";
+import type { Billing, RefundMode, ReturnInvoice } from "@/types";
+import { totalPaid } from "@/utils/Display";
 import { aed, fmtDate, isoDay, nf, sum } from "@/utils/Format";
 import { invoicePdf, pcs } from "@/utils/InvoicePdf";
 
@@ -33,8 +34,26 @@ const movedToMain = (r: ReturnInvoice) => sum(r.products, (p) => p.returnedQty -
 
 const customerOf = (r: ReturnInvoice) => r.invoice?.customer ?? null;
 
-/** The return as a credit note in the company's boxed invoice format. */
-export const returnPdf = (r: ReturnInvoice) => {
+/**
+ * Invoice settlement after returns, used when the full invoice is at hand:
+ * return amount = invoice total − returned value, refundable = received − return amount.
+ */
+const settlementRows = (r: ReturnInvoice, b: Billing): [string, string][] => {
+  const returned = r.invoice?.returnAmount ?? b.returnAmount;
+  const returnAmount = b.invoiceTotal - returned;
+  const received = totalPaid(b);
+  return [
+    ["Total invoice value", nf(b.invoiceTotal)],
+    ["Returned value", nf(returned)],
+    ["Return amount (invoice - returned)", nf(returnAmount)],
+    ["Received amount", nf(received)],
+    ["Balance amount", nf(b.balanceAmount)],
+    ["Refundable amount (received - return amount)", nf(Math.max(0, received - returnAmount))],
+  ];
+};
+
+/** The return as a credit note in the company's boxed invoice format; `bill` adds the invoice settlement. */
+export const returnPdf = (r: ReturnInvoice, bill?: Billing) => {
   const c = customerOf(r);
   return invoicePdf({
     title: "Credit Note",
@@ -53,7 +72,9 @@ export const returnPdf = (r: ReturnInvoice) => {
     before: [["Total quantity", pcs(returnQty(r))]],
     totalLabel: "Credit Note Total",
     total: returnTotal(r),
-    after: r.invoice
+    after: bill
+      ? settlementRows(r, bill)
+      : r.invoice
       ? [
           ["Original invoice amount", nf(r.invoice.invoiceTotal)],
           ["Total returns on invoice", nf(r.invoice.returnAmount)],

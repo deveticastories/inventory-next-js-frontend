@@ -19,7 +19,8 @@ export interface InvoiceLine {
 
 export interface InvoicePdfData {
   title: string;
-  buyer: { name: string; lines: string[]; fields: [string, string][] };
+  /** `label` heads the party box (default "Buyer"). */
+  buyer: { label?: string; name: string; lines: string[]; fields: [string, string][] };
   /** Reference boxes on the right, filled two per row: [label, value]. */
   refs: [string, string][];
   items: InvoiceLine[];
@@ -37,12 +38,12 @@ export interface InvoicePdfData {
   docName?: string;
 }
 
-const L = 36;
-const R = 559;
-const W = R - L;
-const MID = L + Math.round(W * 0.48);
+export const L = 36;
+export const R = 559;
+export const W = R - L;
+export const MID = L + Math.round(W * 0.48);
 const REF_MID = MID + (R - MID) / 2;
-const PAD = 4;
+export const PAD = 4;
 
 // Goods table columns: Sl | Description | Quantity | Rate | per | Amount
 const COLS = [24, 0, 74, 62, 30, 84];
@@ -58,7 +59,7 @@ const continuedHead = (pdf: Pdf, d: InvoicePdfData) => {
 };
 
 /** Seller + buyer block in the left half of the header; returns its height. */
-function partyBlock(pdf: Pdf, d: InvoicePdfData, top: number) {
+export function partyBlock(pdf: Pdf, d: Pick<InvoicePdfData, "buyer">, top: number) {
   const w = MID - L - PAD * 2;
   let y = top;
   const put = (s: string, size: number, bold = false, x = L + PAD) => {
@@ -73,7 +74,7 @@ function partyBlock(pdf: Pdf, d: InvoicePdfData, top: number) {
   put(`TRN : ${COMPANY.trn}`, 8);
   y += 4;
   pdf.line(L, y, MID, y, "#111111", 0.5);
-  put("Buyer", 7.5);
+  put(d.buyer.label ?? "Buyer", 7.5);
   put(d.buyer.name, 9.5, true);
   d.buyer.lines.forEach((l) => put(l, 8));
   for (const [k, v] of d.buyer.fields) {
@@ -87,7 +88,7 @@ function partyBlock(pdf: Pdf, d: InvoicePdfData, top: number) {
 }
 
 /** Reference grid in the right half of the header; returns its height. */
-function refGrid(pdf: Pdf, refs: [string, string][], top: number) {
+export function refGrid(pdf: Pdf, refs: [string, string][], top: number) {
   const rowH = 27;
   for (let i = 0; i < refs.length; i++) {
     const [label, value] = refs[i]!;

@@ -93,3 +93,23 @@ export const aedInWords = (amount: number) => {
   const whole = Math.floor(fils / 100), cents = fils % 100;
   return `UAE Dirham ${wholeWords(whole)}${cents ? ` and ${wholeWords(cents)} Fils` : ""} Only`;
 };
+
+/** Whole number in words, Indian scale (thousand / lakh / crore). */
+const indianWords = (n: number): string => {
+  if (n === 0) return "Zero";
+  const crore = Math.floor(n / 1e7);
+  const parts = [
+    crore ? `${indianWords(crore)} Crore` : "",
+    Math.floor(n / 1e5) % 100 ? `${hundreds(Math.floor(n / 1e5) % 100)} Lakh` : "",
+    Math.floor(n / 1e3) % 100 ? `${hundreds(Math.floor(n / 1e3) % 100)} Thousand` : "",
+    hundreds(n % 1000),
+  ];
+  return parts.filter(Boolean).join(" ");
+};
+
+/** 125000.5 → "Indian Rupees One Lakh Twenty Five Thousand and Fifty Paise Only". */
+export const inrInWords = (amount: number) => {
+  const paise = Math.round(Math.abs(amount) * 100);
+  const whole = Math.floor(paise / 100), rest = paise % 100;
+  return `Indian Rupees ${indianWords(whole)}${rest ? ` and ${hundreds(rest)} Paise` : ""} Only`;
+};

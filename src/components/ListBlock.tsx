@@ -25,6 +25,7 @@ export default function ListBlock<S extends string>({
   searchPlaceholder,
   sorts,
   rowKeys,
+  actions,
 }: {
   title: string;
   head: ReactNode[];
@@ -34,6 +35,8 @@ export default function ListBlock<S extends string>({
   searchPlaceholder?: string;
   sorts?: [S, string][];
   rowKeys?: (string | number)[];
+  /** Extra toolbar buttons, shown before Download PDF. */
+  actions?: ReactNode;
 }) {
   const ref = useRef<HTMLTableElement>(null);
   const { toast } = useUI();
@@ -66,6 +69,7 @@ export default function ListBlock<S extends string>({
         )}
         <span className="grow" />
         <span className="count-chip">{plural(rows.length, "record")}</span>
+        {actions}
         <Button variant="ghost" icon="download" onClick={pdf}>
           Download PDF
         </Button>

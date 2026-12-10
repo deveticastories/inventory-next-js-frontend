@@ -28,9 +28,9 @@ import {
   updateReturn,
 } from "@/services/UaeStoreServices";
 import { returnPdf } from "@/screens/ReturnInvoiceScreen";
-import type { RefundMode, Returnable, ReturnInvoice, ReturnReason, ReturnType, UaeReturnRow } from "@/types";
-import { billingOptions, REFUND_MODES } from "@/utils/Display";
-import { aed, byDateDesc, fmtDate, hit, isoDay, num, sum, today } from "@/utils/Format";
+import type { Billing, RefundMode, Returnable, ReturnInvoice, ReturnReason, ReturnType, UaeReturnRow } from "@/types";
+import { billingOptions, REFUND_MODES, totalPaid } from "@/utils/Display";
+import { aed, BAL_EPS, byDateDesc, fmtDate, hit, isoDay, num, sum, today } from "@/utils/Format";
 
 type Sort = "date" | "style" | "product";
 const cmp =
@@ -43,18 +43,29 @@ export default function UaeStoreScreen() {
   const [tab, setTab] = useState<"main" | "ret">("main");
   const [modal, setModal] = useState<"return" | "transfer" | null>(null);
   const [editing, setEditing] = useState<ReturnInvoice | null>(null);
+  const [invoiceView, setInvoiceView] = useState(false);
   const mainF = useListFilter<Sort>("date");
   const retF = useListFilter<Sort>("date");
   const q = useApi(() => Promise.all([getUaeMainStock(), getUaeReturnStock(), getAllReturnInvoices()]));
+  // Invoice date, received and balance for the return-store rows come from the invoices themselves.
+  const bills = useApi(() => getAllBillings());
 
   if (!q.data) return <LoadState error={q.error} onRetry={q.reload} />;
   const [main, ret, returns] = q.data;
   // Each return-store row is one style of a return (RET-xxxx); edit and PDF work on that whole return.
   const returnOf = new Map(returns.map((r) => [r._id, r]));
+  // Total of every product returned on each invoice (qty × unit price), across all its returns.
+  const returnedTotal = new Map<string, number>();
+  for (const r of returns) {
+    const key = r.invoice?._id;
+    if (key) returnedTotal.set(key, (returnedTotal.get(key) ?? 0) + sum(r.products, (p) => p.returnValue));
+  }
+  const billOf = new Map((bills.data ?? []).map((b) => [b._id, b]));
+  const pending = !bills.data && !bills.error ? "…" : "—";
 
-  const download = (r: ReturnInvoice) => {
+  const download = (r: ReturnInvoice, bill?: Billing) => {
     try {
-      returnPdf(r).save(`Return_${r.returnNo}`);
+      returnPdf(r, bill).save(`Return_${r.returnNo}`);
     } catch {
       toast("Couldn't create the PDF", "error");
     }
@@ -135,42 +146,84 @@ export default function UaeStoreScreen() {
                 ["product", "Sort: Product name"],
               ]}
               empty="No returns yet"
-              head={["Invoice no", "Style no", "Product", "Returned qty", "Reason", "Invoice value", "Updated invoice value", "In store", ""]}
+              actions={
+                <Button variant="ghost" icon="file" onClick={() => setInvoiceView(true)} disabled={!ret.data.length}>
+                  Return Invoice
+                </Button>
+              }
+              head={["Invoice no", "Style no", "Invoice date", "Invoice value", "Received amount", "Balance amount", "Return date", "Return value", "Return amount", ""]}
               rows={ret.data
-                .filter((x) => hit(retF.q, x.styleNo, x.productName))
+                .filter((x) => hit(retF.q, x.styleNo, x.productName, x.invoiceNo))
                 .sort(cmp(retF.s, (x) => x.returnDate))
-                .map((x) => [
-                  <span key="i" className="mono">{x.invoiceNo}</span>,
-                  <span key="s" className="mono">{x.styleNo}</span>,
-                  <b key="p">{x.productName}</b>,
-                  x.returnedQty,
-                  <Badge key="r" tone={x.reason === "Damage" ? "bad" : "warn"}>{x.reason}</Badge>,
-                  aed(x.invoiceValue),
-                  aed(x.updatedInvoiceValue),
-                  x.inStore,
-                  <div key="a" className="actions" style={{ marginTop: 0, gap: 6, flexWrap: "nowrap" }}>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon="edit"
-                      disabled={!returnOf.has(x.returnId)}
-                      title={`Edit ${x.returnNo}`}
-                      onClick={() => setEditing(returnOf.get(x.returnId) ?? null)}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon="download"
-                      disabled={!returnOf.has(x.returnId)}
-                      title={`Credit note ${x.returnNo}`}
-                      onClick={() => download(returnOf.get(x.returnId)!)}
-                    >
-                      PDF
-                    </Button>
-                  </div>,
-                ])}
+                .map((x) => {
+                  const b = billOf.get(x.invoice);
+                  const returned = returnedTotal.get(x.invoice) ?? x.invoiceValue - x.updatedInvoiceValue;
+                  // Return value = invoice value − return product total amount.
+                  const returnValue = x.invoiceValue - returned;
+                  // Balance as shown in the Balance amount column (a refund due is negative).
+                  const balance = b ? b.balanceAmount - (b.refundDue ?? 0) : 0;
+                  return [
+                    <span key="i" className="mono">{x.invoiceNo}</span>,
+                    <span key="s" className="mono" title={`${x.productName} · ${x.returnedQty} pcs · ${x.reason}`}>
+                      {x.styleNo}
+                    </span>,
+                    b ? fmtDate(b.date) : pending,
+                    aed(x.invoiceValue),
+                    b ? aed(totalPaid(b)) : pending,
+                    // Overpaid after returns: show the refund owed to the customer as a negative balance (as on Billing).
+                    !b ? (
+                      pending
+                    ) : (b.refundDue ?? 0) > 0.005 ? (
+                      <span key="bal" className="amount" title="Refund due to the customer">
+                        −{aed(b.refundDue ?? 0)}
+                      </span>
+                    ) : (
+                      <span
+                        key="bal"
+                        className={`amount ${b.balanceAmount > BAL_EPS ? "bad" : "ok"}`}
+                        title={`Return value ${aed(b.netAmount)} − received ${aed(totalPaid(b))}${
+                          (b.refundedAmount ?? 0) > 0.005 ? ` + refunded on return ${aed(b.refundedAmount ?? 0)}` : ""
+                        }`}
+                      >
+                        {aed(b.balanceAmount)}
+                      </span>
+                    ),
+                    fmtDate(x.returnDate),
+                    <span key="rv" className="amount" title={`Invoice value ${aed(x.invoiceValue)} − return product total ${aed(returned)}`}>
+                      {aed(returnValue)}
+                    </span>,
+                    // Return amount = return value − balance.
+                    b ? (
+                      <span key="ra" className="amount" title={`Return value ${aed(returnValue)} − balance ${aed(balance)}`}>
+                        {aed(returnValue - balance)}
+                      </span>
+                    ) : (
+                      pending
+                    ),
+                    <div key="a" className="actions" style={{ marginTop: 0, gap: 6, flexWrap: "nowrap" }}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon="edit"
+                        disabled={!returnOf.has(x.returnId)}
+                        title={`Edit ${x.returnNo}`}
+                        onClick={() => setEditing(returnOf.get(x.returnId) ?? null)}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon="download"
+                        disabled={!returnOf.has(x.returnId)}
+                        title={`Credit note ${x.returnNo}`}
+                        onClick={() => download(returnOf.get(x.returnId)!)}
+                      >
+                        PDF
+                      </Button>
+                    </div>,
+                  ];
+                })}
             />
           </Card>
         </div>
@@ -178,8 +231,73 @@ export default function UaeStoreScreen() {
 
       {modal === "return" && <ReturnModal onClose={() => setModal(null)} onDone={q.reload} />}
       {modal === "transfer" && <TransferMainModal rows={ret.data} onClose={() => setModal(null)} onDone={q.reload} />}
+      {invoiceView && <ReturnInvoiceModal rows={ret.data} returns={returns} bills={billOf} onDownload={download} onClose={() => setInvoiceView(false)} />}
       {editing && <EditReturnModal key={editing._id} r={editing} onClose={() => setEditing(null)} onDone={q.reload} />}
     </>
+  );
+}
+
+/** Pick an invoice from the return store and see every return booked against it. */
+function ReturnInvoiceModal({
+  rows,
+  returns,
+  bills,
+  onDownload,
+  onClose,
+}: {
+  rows: UaeReturnRow[];
+  returns: ReturnInvoice[];
+  /** Invoices by id, for received / balance in the PDF (may still be loading). */
+  bills: Map<string, Billing>;
+  onDownload: (r: ReturnInvoice, bill?: Billing) => void;
+  onClose: () => void;
+}) {
+  const [inv, setInv] = useState("");
+  const customerOf = (id: string) => returns.find((r) => r.invoice?._id === id)?.invoice?.customer?.name;
+  // One option per invoice listed in the UAE_RETURN STORE table.
+  const options = [...new Map(rows.map((x) => [x.invoice, x.invoiceNo])).entries()]
+    .sort(([, a], [, b]) => b.localeCompare(a))
+    .map(([value, no]) => ({ value, label: customerOf(value) ? `${no} — ${customerOf(value)}` : no }));
+  const list = returns.filter((r) => r.invoice?._id === inv).sort((a, b) => byDateDesc(a.returnDate, b.returnDate));
+  const invoice = list[0]?.invoice;
+
+  return (
+    <Modal title="Return Invoice" subtitle="Select an invoice to see its returns" onClose={onClose} width={1240}>
+      <Field label="Invoice no">
+        <Combo options={options} value={inv} onChange={setInv} placeholder="Select invoice no…" />
+      </Field>
+      {inv && (
+        <div className="mt">
+          {invoice && (
+            <p className="muted" style={{ marginBottom: 10 }}>
+              {invoice.invoiceNo} · {fmtDate(invoice.date)} · {invoice.customer?.name ?? "—"} · Invoice total {aed(invoice.invoiceTotal)} · Returned{" "}
+              {aed(invoice.returnAmount)}
+            </p>
+          )}
+          <DataTable
+            head={["Return no", "Invoice no", "Return date", "Reason", "Refund mode", "Return products", "Return value", ""]}
+            empty="No returns found for this invoice"
+            rowKeys={list.map((r) => r._id)}
+            rows={list.map((r) => [
+              <b key="r" className="mono">{r.returnNo}</b>,
+              <span key="i" className="mono">{r.invoiceNo}</span>,
+              fmtDate(r.returnDate),
+              <Badge key="re" tone={r.reason === "Damage" ? "bad" : "warn"}>{r.reason}</Badge>,
+              r.refundMode ?? "Credit Adjustment",
+              <div key="p" style={{ display: "grid", gap: 2, minWidth: 220 }}>
+                {r.products.map((p) => (
+                  <span key={p._id}>
+                    <span className="mono">{p.styleNo}</span> · {p.productName} × {p.returnedQty} = {aed(p.returnValue)}
+                  </span>
+                ))}
+              </div>,
+              <span key="v" className="amount bad">{aed(sum(r.products, (p) => p.returnValue))}</span>,
+              <Button key="d" variant="ghost" size="sm" icon="download" title={`Credit note ${r.returnNo}`} aria-label="Download PDF" onClick={() => onDownload(r, bills.get(inv))} />,
+            ])}
+          />
+        </div>
+      )}
+    </Modal>
   );
 }
 
