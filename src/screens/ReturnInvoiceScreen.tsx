@@ -140,9 +140,9 @@ export default function ReturnInvoiceScreen() {
       <PageHeader eyebrow="Finance" title="Return Invoice" subtitle="Look up, review and download customer returns and refunds" />
 
       <StatGrid>
-        <StatCard label="Returns" value={shown.length} icon="refresh" tone="primary" hint={filtered ? "Matching the filters" : "All recorded returns"} />
-        <StatCard label="Pieces returned" value={sum(shown, returnQty)} icon="box" tone="info" />
-        <StatCard label="Total refunded" value={sum(shown, returnTotal)} format={aed} icon="wallet" tone="danger" />
+        <StatCard label="Returns" value={shown.length} icon="refresh" hint={filtered ? "Matching the filters" : "All recorded returns"} />
+        <StatCard label="Pieces returned" value={sum(shown, returnQty)} icon="box" />
+        <StatCard label="Total refunded" value={sum(shown, returnTotal)} format={aed} icon="wallet" />
       </StatGrid>
 
       <Card

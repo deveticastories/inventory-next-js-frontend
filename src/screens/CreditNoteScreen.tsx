@@ -138,16 +138,14 @@ export default function CreditNoteScreen() {
           value={fundsAdded}
           format={inr}
           icon="rupee"
-          tone="success"
           hint={`${monthFunds.length} fund ${monthFunds.length === 1 ? "entry" : "entries"} in ${period}`}
         />
-        <StatCard label="Total expenses" value={totalExpenses} format={inr} icon="wallet" tone="danger" hint={`${plural(monthExpenses.length, "expense")} in ${period}`} />
+        <StatCard label="Total expenses" value={totalExpenses} format={inr} icon="wallet" hint={`${plural(monthExpenses.length, "expense")} in ${period}`} />
         <StatCard
           label="Balance"
           value={balance}
           format={inr}
           icon="bank"
-          tone={balance < 0 ? "warning" : "success"}
           hint={`Opening ${inr(opening)} + funds ${inr(fundsAdded)} − expenses ${inr(totalExpenses)}`}
         />
       </StatGrid>

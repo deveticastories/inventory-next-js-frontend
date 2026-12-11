@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import Card from "@/components/Card";
-import FlowSteps, { type FlowStep } from "@/components/FlowSteps";
 import Icon from "@/components/Icon";
 import LoadState from "@/components/LoadState";
 import StatCard, { StatGrid } from "@/components/StatCard";
@@ -13,18 +12,6 @@ import { getTotal } from "@/services/ApiClient";
 import { getPayableInvoices } from "@/services/PaymentServices";
 import { getDashboard } from "@/services/ReportServices";
 import { aed, inr } from "@/utils/Format";
-
-const FLOW: FlowStep[] = [
-  { label: "Vendor", href: "/vendors", icon: "truck" },
-  { label: "Purchase invoice", href: "/purchase", icon: "cart" },
-  { label: "Quality check", href: "/quality-check", icon: "shield" },
-  { label: "TRP Main store", href: "/ind-store", icon: "box" },
-  { label: "Packing list", href: "/packing", icon: "package" },
-  { label: "Transit", href: "/transit", icon: "plane" },
-  { label: "UAE Main store", href: "/uae-store", icon: "warehouse" },
-  { label: "Billing", href: "/billing", icon: "receipt" },
-  { label: "Receipt", href: "/receipts", icon: "arrowDown" },
-];
 
 export default function DashboardScreen() {
   const name = useSession()?.user.staffName ?? "";
@@ -77,24 +64,19 @@ export default function DashboardScreen() {
       </section>
 
       <StatGrid wide>
-        <StatCard label="Vendor outstanding" value={stats.vendorOutstanding} format={inr} icon="truck" tone="danger" />
+        <StatCard label="Vendor outstanding" value={stats.vendorOutstanding} format={inr} icon="truck" />
         <StatCard
           label="Customer outstanding"
           value={stats.customerOutstanding}
           format={aed}
           icon="contact"
-          tone="warning"
           hint={stats.customerRefundsDue ? `${aed(stats.customerRefundsDue)} refunds due to customers` : undefined}
         />
-        <StatCard label="IND main stock value" value={stats.indMainStockValue} format={inr} icon="box" tone="primary" />
-        <StatCard label="UAE main stock value" value={stats.uaeMainStockValue} format={aed} icon="warehouse" tone="info" />
-        <StatCard label="Sales (net)" value={stats.netSales} format={aed} icon="trend" tone="success" />
-        <StatCard label="Expenses booked" value={stats.expensesBooked} format={inr} icon="wallet" tone="primary" />
+        <StatCard label="IND main stock value" value={stats.indMainStockValue} format={inr} icon="box" />
+        <StatCard label="UAE main stock value" value={stats.uaeMainStockValue} format={aed} icon="warehouse" />
+        <StatCard label="Sales (net)" value={stats.netSales} format={aed} icon="trend" />
+        <StatCard label="Expenses booked" value={stats.expensesBooked} format={inr} icon="wallet" />
       </StatGrid>
-
-      <Card title="Workflow" icon="sparkle">
-        <FlowSteps steps={FLOW} />
-      </Card>
 
       <Card title="Pending actions" icon="clock">
         <div className="pending-grid stagger">

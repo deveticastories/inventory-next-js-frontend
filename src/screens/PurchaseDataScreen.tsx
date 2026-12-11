@@ -46,15 +46,15 @@ export default function PurchaseDataScreen() {
       <PageHeader eyebrow="Purchase" title="Purchase Data" subtitle="Approved vs damaged items and payable amount after QC" />
       {t && (
         <StatGrid>
-          <StatCard label="Total purchase qty" value={t.totalProductQtyBeforeQualityCheck} icon="box" tone="info" hint="All purchase invoices" />
-          <StatCard label="Pending QC qty" value={pendingQty} icon="clock" tone="warning" hint={`${plural(pending.length, "invoice")} not yet quality checked`} />
-          <StatCard label="Total damage qty" value={t.totalDamagedQty} icon="alert" tone="danger" hint="From completed QC" />
-          <StatCard label="Available qty after QC" value={t.availableQtyAfterQC} icon="layers" tone="info" hint="Purchase − damage − pending QC" />
-          <StatCard label="Total amount" value={t.totalIncludingGSTBeforeQualityCheck} format={inr} icon="rupee" tone="primary" />
-          <StatCard label="Payable after QC" value={t.payableAfterQC} format={inr} icon="rupee" tone="primary" />
-          <StatCard label="Total paid amount" value={t.totalPaidAmount} format={inr} icon="wallet" tone="success" />
-          <StatCard label="Total discount" value={discount} format={inr} icon="sparkle" tone="info" />
-          <StatCard label="Total balance" value={balance ?? "—"} format={inr} icon="clock" tone="warning" />
+          <StatCard label="Total purchase qty" value={t.totalProductQtyBeforeQualityCheck} icon="box" hint="All purchase invoices" />
+          <StatCard label="Pending QC qty" value={pendingQty} icon="clock" hint={`${plural(pending.length, "invoice")} not yet quality checked`} />
+          <StatCard label="Total damage qty" value={t.totalDamagedQty} icon="alert" hint="From completed QC" />
+          <StatCard label="Available qty after QC" value={t.availableQtyAfterQC} icon="layers" hint="Purchase − damage − pending QC" />
+          <StatCard label="Total amount" value={t.totalIncludingGSTBeforeQualityCheck} format={inr} icon="rupee" />
+          <StatCard label="Payable after QC" value={t.payableAfterQC} format={inr} icon="rupee" />
+          <StatCard label="Total paid amount" value={t.totalPaidAmount} format={inr} icon="wallet" />
+          <StatCard label="Total discount" value={discount} format={inr} icon="sparkle" />
+          <StatCard label="Total balance" value={balance ?? "—"} format={inr} icon="clock" />
         </StatGrid>
       )}
       <Card title="Select invoice" icon="search">
@@ -74,11 +74,11 @@ export default function PurchaseDataScreen() {
       {p && done && data && (
         <div key={p._id} className="reveal">
           <StatGrid>
-            <StatCard label="Vendor" value={vendorName(data.purchaseEntry.vendor)} icon="truck" tone="primary" />
-            <StatCard label="Available qty after QC" value={data.summary.availableQtyAfterQC} icon="box" tone="info" />
-            <StatCard label="Actual bill amount" value={data.purchaseEntry.totalIncludingGST} format={inr} icon="receipt" tone="primary" hint="Vendor's bill incl. GST" />
-            <StatCard label="Damaged qty" value={data.summary.damagedQty} icon="alert" tone="danger" />
-            <StatCard label="Payable after QC" value={data.summary.payableAfterQC} format={inr} icon="rupee" tone="success" />
+            <StatCard label="Vendor" value={vendorName(data.purchaseEntry.vendor)} icon="truck" />
+            <StatCard label="Available qty after QC" value={data.summary.availableQtyAfterQC} icon="box" />
+            <StatCard label="Actual bill amount" value={data.purchaseEntry.totalIncludingGST} format={inr} icon="receipt" hint="Vendor's bill incl. GST" />
+            <StatCard label="Damaged qty" value={data.summary.damagedQty} icon="alert" />
+            <StatCard label="Payable after QC" value={data.summary.payableAfterQC} format={inr} icon="rupee" />
           </StatGrid>
           <Card title="Approved products" icon="check">
             <DataTable

@@ -54,14 +54,18 @@ export const Colors = {
   overlay: "rgba(13,17,36,0.55)",
 } as const;
 
+/**
+ * Fills for buttons, icons, the sidebar and the hero. Kept as solid colours
+ * (no gradients) so every screen has the same flat, standard look.
+ */
 export const Gradients = {
-  primary: `linear-gradient(135deg, ${Colors.primary} 0%, ${Colors.accent} 100%)`,
-  success: `linear-gradient(135deg, #10B981 0%, #059669 100%)`,
-  warning: `linear-gradient(135deg, #F59E0B 0%, #F97316 100%)`,
-  danger: `linear-gradient(135deg, #F43F5E 0%, #E11D48 100%)`,
-  info: `linear-gradient(135deg, #06B6D4 0%, #3B82F6 100%)`,
-  sidebar: `linear-gradient(180deg, ${Colors.sidebar} 0%, ${Colors.sidebarAlt} 100%)`,
-  hero: `radial-gradient(1200px 300px at 0% 0%, rgba(124,58,237,0.10), transparent 60%), radial-gradient(900px 260px at 100% 0%, rgba(6,182,212,0.10), transparent 60%)`,
+  primary: Colors.primary,
+  success: Colors.successBright,
+  warning: Colors.warningBright,
+  danger: Colors.dangerBright,
+  info: Colors.primary,
+  sidebar: Colors.sidebar,
+  hero: "none",
 } as const;
 
 export type Tone = "primary" | "success" | "warning" | "danger" | "info";

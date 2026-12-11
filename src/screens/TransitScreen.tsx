@@ -159,9 +159,9 @@ function Transit({
             <PackingListPicker lists={lists} value={c.packingList._id} onChange={onPick} />
           </Card>
           <StatGrid>
-            <StatCard label="Packing ID" value={c.packingList.packingId} icon="package" tone="primary" />
-            <StatCard label="Additional expenses (salary + selected)" value={c.additionalExpenses} format={inr} icon="wallet" tone="warning" />
-            <StatCard label="Expense recommendation / pc" value={c.expenseRecommendationAED} format={aed} icon="sparkle" tone="info" />
+            <StatCard label="Packing ID" value={c.packingList.packingId} icon="package" />
+            <StatCard label="Additional expenses (salary + selected)" value={c.additionalExpenses} format={inr} icon="wallet" />
+            <StatCard label="Expense recommendation / pc" value={c.expenseRecommendationAED} format={aed} icon="sparkle" />
           </StatGrid>
           <Card title={`Styles in ${c.packingList.packingId}`} icon="plane">
             <DataTable

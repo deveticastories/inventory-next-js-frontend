@@ -102,8 +102,8 @@ export default function UaeStoreScreen() {
       {tab === "main" ? (
         <div key="main" className="reveal">
           <StatGrid>
-            <StatCard label="Stock volume (qty)" value={main.summary.stockVolume ?? 0} icon="layers" tone="primary" />
-            <StatCard label="Stock value (at cost)" value={main.summary.stockValue ?? 0} format={aed} icon="warehouse" tone="info" />
+            <StatCard label="Stock volume (qty)" value={main.summary.stockVolume ?? 0} icon="layers" />
+            <StatCard label="Stock value (at cost)" value={main.summary.stockValue ?? 0} format={aed} icon="warehouse" />
           </StatGrid>
           <Card>
             <ListBlock
@@ -132,8 +132,8 @@ export default function UaeStoreScreen() {
       ) : (
         <div key="ret" className="reveal">
           <StatGrid>
-            <StatCard label="Stock volume (qty)" value={ret.summary.stockVolume ?? 0} icon="layers" tone="warning" />
-            <StatCard label="Stock value (returned)" value={ret.summary.stockValue ?? 0} format={aed} icon="refresh" tone="danger" />
+            <StatCard label="Stock volume (qty)" value={ret.summary.stockVolume ?? 0} icon="layers" />
+            <StatCard label="Stock value (returned)" value={ret.summary.stockValue ?? 0} format={aed} icon="refresh" />
           </StatGrid>
           <Card>
             <ListBlock

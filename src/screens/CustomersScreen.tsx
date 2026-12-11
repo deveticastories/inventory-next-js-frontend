@@ -255,9 +255,9 @@ function CustomerDetail({ id, onBack }: { id: string; onBack: () => void }) {
     <>
       <PageHeader eyebrow="Customer" title={c.name} subtitle={[c.contactNo, c.email, c.address].filter(Boolean).join(" · ") || undefined} actions={back} />
       <StatGrid>
-        <StatCard label="Outstanding amount" value={outstandingAmount} format={aed} icon="rupee" tone="danger" />
-        <StatCard label="Invoices" value={all.data?.length ?? "—"} icon="receipt" tone="primary" />
-        <StatCard label="WhatsApp" value={c.whatsAppNo || "—"} icon="phone" tone="success" />
+        <StatCard label="Outstanding amount" value={outstandingAmount} format={aed} icon="rupee" />
+        <StatCard label="Invoices" value={all.data?.length ?? "—"} icon="receipt" />
+        <StatCard label="WhatsApp" value={c.whatsAppNo || "—"} icon="phone" />
       </StatGrid>
       <Card
         title="Statement"

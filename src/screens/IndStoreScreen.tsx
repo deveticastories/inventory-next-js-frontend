@@ -74,8 +74,8 @@ export default function IndStoreScreen() {
       {tab === "main" ? (
         <div key="main" className="reveal">
           <StatGrid>
-            <StatCard label="Stock volume (qty)" value={main.summary.stockVolume ?? 0} icon="layers" tone="primary" />
-            <StatCard label="Stock value" value={main.summary.stockValue ?? 0} format={inr} icon="rupee" tone="success" />
+            <StatCard label="Stock volume (qty)" value={main.summary.stockVolume ?? 0} icon="layers" />
+            <StatCard label="Stock value" value={main.summary.stockValue ?? 0} format={inr} icon="rupee" />
           </StatGrid>
           <Card>
             <ListBlock
@@ -100,8 +100,8 @@ export default function IndStoreScreen() {
         <div key="sample" className="reveal">
           <Notice>Stock reaches this store only by transfer from TRP_MAIN STORE.</Notice>
           <StatGrid>
-            <StatCard label="Stock volume (qty)" value={sample.summary.stockVolume ?? 0} icon="layers" tone="info" />
-            <StatCard label="Stock value" value={sample.summary.stockValue ?? 0} format={inr} icon="rupee" tone="success" />
+            <StatCard label="Stock volume (qty)" value={sample.summary.stockVolume ?? 0} icon="layers" />
+            <StatCard label="Stock value" value={sample.summary.stockValue ?? 0} format={inr} icon="rupee" />
           </StatGrid>
           <Card>
             <ListBlock

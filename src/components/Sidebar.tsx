@@ -18,9 +18,7 @@ export default function Sidebar({ open, onNavigate }: { open: boolean; onNavigat
           <Icon name="layers" size={18} stroke={2.4} />
         </span>
         <div>
-          <div className="brand-name">
-            Stock<span>Link</span>
-          </div>
+          <div className="brand-name">StockLink</div>
           <div className="brand-sub">Inventory · IND ⇄ UAE</div>
         </div>
       </div>

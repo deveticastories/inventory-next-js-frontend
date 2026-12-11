@@ -65,9 +65,9 @@ export default function ExpensesScreen() {
         }
       />
       <StatGrid>
-        <StatCard label="Total booked" value={total} format={inr} icon="wallet" tone="primary" />
-        <StatCard label="Open (not attached)" value={sum(open, (e) => e.amount)} format={inr} icon="clock" tone="warning" hint={plural(open.length, "entry", "entries")} />
-        <StatCard label="Attached to packing" value={total - sum(open, (e) => e.amount)} format={inr} icon="package" tone="success" />
+        <StatCard label="Total booked" value={total} format={inr} icon="wallet" />
+        <StatCard label="Open (not attached)" value={sum(open, (e) => e.amount)} format={inr} icon="clock" hint={plural(open.length, "entry", "entries")} />
+        <StatCard label="Attached to packing" value={total - sum(open, (e) => e.amount)} format={inr} icon="package" />
       </StatGrid>
       {creating && (
         <Card title="New expense" icon="plus">
