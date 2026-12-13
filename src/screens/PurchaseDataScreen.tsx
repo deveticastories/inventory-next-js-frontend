@@ -16,7 +16,7 @@ import { getPurchaseReport, getPurchaseReportTotals } from "@/services/ReportSer
 import { getQualityCheckByPurchase } from "@/services/QualityCheckServices";
 import type { QualityCheck } from "@/types";
 import { purchaseOptions, vendorName } from "@/utils/Display";
-import { inr, plural, sum } from "@/utils/Format";
+import { inr, sum } from "@/utils/Format";
 
 export default function PurchaseDataScreen() {
   const q = useApi(getAllPurchaseEntries);
@@ -46,10 +46,10 @@ export default function PurchaseDataScreen() {
       <PageHeader eyebrow="Purchase" title="Purchase Data" subtitle="Approved vs damaged items and payable amount after QC" />
       {t && (
         <StatGrid>
-          <StatCard label="Total purchase qty" value={t.totalProductQtyBeforeQualityCheck} icon="box" hint="All purchase invoices" />
-          <StatCard label="Pending QC qty" value={pendingQty} icon="clock" hint={`${plural(pending.length, "invoice")} not yet quality checked`} />
-          <StatCard label="Total damage qty" value={t.totalDamagedQty} icon="alert" hint="From completed QC" />
-          <StatCard label="Available qty after QC" value={t.availableQtyAfterQC} icon="layers" hint="Purchase − damage − pending QC" />
+          <StatCard label="Total purchase qty" value={t.totalProductQtyBeforeQualityCheck} icon="box" />
+          <StatCard label="Pending QC qty" value={pendingQty} icon="clock" />
+          <StatCard label="Total damage qty" value={t.totalDamagedQty} icon="alert" />
+          <StatCard label="Available qty after QC" value={t.availableQtyAfterQC} icon="layers" />
           <StatCard label="Total amount" value={t.totalIncludingGSTBeforeQualityCheck} format={inr} icon="rupee" />
           <StatCard label="Payable after QC" value={t.payableAfterQC} format={inr} icon="rupee" />
           <StatCard label="Total paid amount" value={t.totalPaidAmount} format={inr} icon="wallet" />
@@ -76,7 +76,7 @@ export default function PurchaseDataScreen() {
           <StatGrid>
             <StatCard label="Vendor" value={vendorName(data.purchaseEntry.vendor)} icon="truck" />
             <StatCard label="Available qty after QC" value={data.summary.availableQtyAfterQC} icon="box" />
-            <StatCard label="Actual bill amount" value={data.purchaseEntry.totalIncludingGST} format={inr} icon="receipt" hint="Vendor's bill incl. GST" />
+            <StatCard label="Actual bill amount" value={data.purchaseEntry.totalIncludingGST} format={inr} icon="receipt" />
             <StatCard label="Damaged qty" value={data.summary.damagedQty} icon="alert" />
             <StatCard label="Payable after QC" value={data.summary.payableAfterQC} format={inr} icon="rupee" />
           </StatGrid>

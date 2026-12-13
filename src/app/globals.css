@@ -85,8 +85,7 @@ input,select,textarea{font:inherit}
 }
 .crumbs{display:flex;align-items:center;gap:8px;color:var(--c-muted);font-size:13px;white-space:nowrap;min-width:0}
 .crumbs b{color:var(--c-ink);font-size:14px}
-.rate-chip,.route-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:6px 11px;border-radius:var(--r-pill)}
-.rate-chip{background:var(--c-surface);border:1px solid var(--c-line);color:var(--c-ink-soft)}
+.route-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:6px 11px;border-radius:var(--r-pill)}
 .route-chip{background:var(--c-primary-soft);color:var(--c-primary)}
 .route-chip i{width:7px;height:7px;border-radius:50%;background:var(--c-success-bright);animation:pulse 2s infinite}
 .menu-btn{display:none}
@@ -134,7 +133,7 @@ input,select,textarea{font:inherit}
   position:relative;overflow:hidden;background:var(--c-surface);border:1px solid var(--c-line);border-radius:var(--r-lg);
   padding:16px 18px 18px;box-shadow:var(--sh-sm);transition:transform var(--m-base) var(--m-ease),box-shadow var(--m-base) var(--m-ease);
 }
-.stat:hover{transform:translateY(-4px);box-shadow:var(--sh-md)}
+.stat:hover{box-shadow:var(--sh-md)}
 .stat::before{content:"";position:absolute;inset:0 0 auto;height:3px;background:var(--tone-g)}
 .stat-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .stat-label{color:var(--c-muted);font-size:12.5px;font-weight:600}
@@ -142,8 +141,6 @@ input,select,textarea{font:inherit}
 .stat-value{font-size:22px;font-weight:800;letter-spacing:-.4px;margin-top:8px;font-variant-numeric:tabular-nums;color:var(--c-ink)}
 .stat-value.neg{color:var(--c-danger)}
 .stat-hint{font-size:12px;color:var(--c-faint);margin-top:2px}
-.stat-glow{position:absolute;right:-40px;bottom:-60px;width:140px;height:140px;border-radius:50%;background:var(--tone-c);opacity:.07;transition:transform var(--m-slow) var(--m-ease)}
-.stat:hover .stat-glow{transform:scale(1.35)}
 
 /* ================= forms ================= */
 .field label{display:block;font-size:12px;font-weight:700;color:var(--c-ink-soft);margin-bottom:6px;letter-spacing:.1px}
@@ -436,7 +433,7 @@ td.empty{text-align:center;color:var(--c-muted);padding:34px 14px;white-space:no
   .menu-btn{display:grid}
   .topbar{padding:0 16px}
   .view{padding:18px 16px 60px}
-  .rate-chip,.hide-sm,.crumbs>span,.crumbs>svg{display:none}
+  .hide-sm,.crumbs>span,.crumbs>svg{display:none}
   .page-head h1{font-size:23px}
   .hero{padding:22px 20px}
   .toolbar .select-wrap,.search{min-width:0;flex:1 1 100%}

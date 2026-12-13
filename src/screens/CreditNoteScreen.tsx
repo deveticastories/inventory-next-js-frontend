@@ -5,7 +5,7 @@ import Badge from "@/components/Badge";
 import Button from "@/components/Button";
 import Card from "@/components/Card";
 import DataTable, { Totals } from "@/components/DataTable";
-import { Field, Input, Select } from "@/components/Field";
+import { Field, Input } from "@/components/Field";
 import LoadState from "@/components/LoadState";
 import Modal from "@/components/Modal";
 import PageHeader from "@/components/PageHeader";
@@ -16,16 +16,11 @@ import { useSubmit } from "@/hooks/useSubmit";
 import { createCreditNote, deleteCreditNote, getAllCreditNotes, updateCreditNote } from "@/services/CreditNoteServices";
 import { getAllExpenses } from "@/services/ExpenseServices";
 import type { CreditNote, DailyExpense } from "@/types";
-import { fmtDate, inr, num, plural, sum } from "@/utils/Format";
+import { fmtDate, inr, isoDay, num, sum, today } from "@/utils/Format";
 import { esc, printDoc } from "@/utils/Print";
 
-const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-
-/** Months since year 0, so two dates compare as one number. The backend buckets both ledgers by `createdAt`. */
-const monthIndex = (iso?: string) => {
-  const d = iso ? new Date(iso) : new Date();
-  return d.getFullYear() * 12 + d.getMonth();
-};
+/** First day of the current month, e.g. 2026-12-01. */
+const monthStart = () => `${today().slice(0, 8)}01`;
 
 const loadLedger = () => Promise.all([getAllCreditNotes(), getAllExpenses()]);
 
@@ -33,29 +28,41 @@ export default function CreditNoteScreen() {
   const { toast, confirm } = useUI();
   const { busy, run } = useSubmit();
   const q = useApi(loadLedger);
-  const now = new Date();
-  const [month, setMonth] = useState(now.getMonth());
-  const [year, setYear] = useState(now.getFullYear());
+  // Defaults to this month so far; both ledgers are dated by `createdAt`.
+  const [from, setFrom] = useState(monthStart);
+  const [to, setTo] = useState(today);
   const [editing, setEditing] = useState<CreditNote | "new" | null>(null);
 
   if (!q.data) return <LoadState error={q.error} onRetry={q.reload} />;
   const [funds, expenses] = q.data;
 
-  const selected = year * 12 + month;
-  const inMonth = <T extends { createdAt?: string }>(rows: T[]) => rows.filter((r) => monthIndex(r.createdAt) === selected);
-  const before = <T extends { createdAt?: string }>(rows: T[]) => rows.filter((r) => monthIndex(r.createdAt) < selected);
+  const rangeErr = from && to && from > to ? "From date must be on or before the To date." : "";
+  // An invalid range is ignored rather than showing an empty ledger.
+  const start = rangeErr ? "" : from;
+  const end = rangeErr ? "" : to;
+  const inRange = <T extends { createdAt?: string }>(rows: T[]) =>
+    rows.filter((r) => {
+      const day = isoDay(r.createdAt);
+      return (!start || day >= start) && (!end || day <= end);
+    });
+  const before = <T extends { createdAt?: string }>(rows: T[]) => (start ? rows.filter((r) => isoDay(r.createdAt) < start) : []);
 
-  // Opening = last month's closing, i.e. everything added minus everything spent before this month.
+  // Opening = everything added minus everything spent before the From date.
   const opening = sum(before(funds), (f) => f.amount) - sum(before(expenses), (e) => e.amount);
-  const monthFunds = inMonth(funds);
-  const monthExpenses = inMonth(expenses);
-  const fundsAdded = sum(monthFunds, (f) => f.amount);
-  const totalExpenses = sum(monthExpenses, (e) => e.amount);
-  const balance = opening + fundsAdded - totalExpenses;
+  const rangeFunds = inRange(funds);
+  const rangeExpenses = inRange(expenses);
+  const fundsAdded = sum(rangeFunds, (f) => f.amount);
+  const totalExpenses = sum(rangeExpenses, (e) => e.amount);
+  // Balance covers the selected range only; closing also carries the opening forward.
+  const balance = fundsAdded - totalExpenses;
+  const closing = opening + balance;
 
-  const firstYear = Math.min(now.getFullYear(), ...[...funds, ...expenses].map((r) => Math.floor(monthIndex(r.createdAt) / 12)));
-  const years = Array.from({ length: now.getFullYear() - firstYear + 1 }, (_, i) => String(now.getFullYear() - i));
-  const period = `${MONTH_NAMES[month]} ${year}`;
+  const period = start || end ? `${start ? fmtDate(start) : "Start"} to ${fmtDate(end || today())}` : "All dates";
+  const showsToday = (!start || start <= today()) && (!end || end >= today());
+  const thisMonth = () => {
+    setFrom(monthStart());
+    setTo(today());
+  };
 
   const saved = () => {
     setEditing(null);
@@ -78,8 +85,8 @@ export default function CreditNoteScreen() {
   const download = () => {
     type Txn = { at: string; type: string; detail: string; credit: number; debit: number };
     const txns: Txn[] = [
-      ...monthFunds.map((f) => ({ at: f.createdAt, type: "Fund added", detail: f.description || "—", credit: f.amount, debit: 0 })),
-      ...monthExpenses.map((e: DailyExpense) => ({
+      ...rangeFunds.map((f) => ({ at: f.createdAt, type: "Fund added", detail: f.description || "—", credit: f.amount, debit: 0 })),
+      ...rangeExpenses.map((e: DailyExpense) => ({
         at: e.createdAt ?? e.date,
         type: "Expense",
         detail: [e.expenseType, e.description].filter(Boolean).join(" — "),
@@ -98,8 +105,8 @@ export default function CreditNoteScreen() {
       ["Opening balance", opening],
       ["Total entry amount", fundsAdded],
       ["Total expenses", totalExpenses],
-      ["Available balance", balance],
-      ["Closing balance", balance],
+      ["Balance", balance],
+      ["Closing balance", closing],
     ];
     const extra = `<table style="width:auto;min-width:320px"><tbody>${summary
       .map(([k, v]) => `<tr><th>${esc(k)}</th><td style="text-align:right">${esc(inr(v))}</td></tr>`)
@@ -114,40 +121,38 @@ export default function CreditNoteScreen() {
       <PageHeader
         eyebrow="Finance"
         title="Credit Note"
-        subtitle="Monthly petty cash — funds added, expenses and carried-forward balance"
+        subtitle="Petty cash — funds added, expenses and carried-forward balance"
         actions={
           <Button variant="ghost" icon="download" onClick={download}>
             Download PDF
           </Button>
         }
       />
-      <Card title="Period" icon="clock">
+      <Card
+        title="Period"
+        icon="clock"
+        action={
+          (from !== monthStart() || to !== today()) && (
+            <Button variant="ghost" size="sm" icon="x" onClick={thisMonth}>
+              This month
+            </Button>
+          )
+        }
+      >
         <div className="grid">
-          <Field label="Month">
-            <Select value={String(month)} onChange={(e) => setMonth(+e.target.value)} options={MONTH_NAMES.map((m, i) => ({ value: String(i), label: m }))} />
+          <Field label="From date">
+            <Input type="date" value={from} max={to || today()} onChange={(e) => setFrom(e.target.value)} />
           </Field>
-          <Field label="Year">
-            <Select value={String(year)} onChange={(e) => setYear(+e.target.value)} options={years} />
+          <Field label="To date" error={rangeErr}>
+            <Input type="date" value={to} min={from || undefined} max={today()} onChange={(e) => setTo(e.target.value)} />
           </Field>
         </div>
       </Card>
 
       <StatGrid wide>
-        <StatCard
-          label="Total entry amount"
-          value={fundsAdded}
-          format={inr}
-          icon="rupee"
-          hint={`${monthFunds.length} fund ${monthFunds.length === 1 ? "entry" : "entries"} in ${period}`}
-        />
-        <StatCard label="Total expenses" value={totalExpenses} format={inr} icon="wallet" hint={`${plural(monthExpenses.length, "expense")} in ${period}`} />
-        <StatCard
-          label="Balance"
-          value={balance}
-          format={inr}
-          icon="bank"
-          hint={`Opening ${inr(opening)} + funds ${inr(fundsAdded)} − expenses ${inr(totalExpenses)}`}
-        />
+        <StatCard label="Total entry amount" value={fundsAdded} format={inr} icon="rupee" />
+        <StatCard label="Total expenses" value={totalExpenses} format={inr} icon="wallet" />
+        <StatCard label="Balance" value={balance} format={inr} icon="bank" />
       </StatGrid>
 
       <Card
@@ -162,8 +167,8 @@ export default function CreditNoteScreen() {
         <DataTable
           head={["Date", "Description", "Amount", ""]}
           empty={`No funds added in ${period}`}
-          rowKeys={monthFunds.map((f) => f._id)}
-          rows={monthFunds.map((f) => [
+          rowKeys={rangeFunds.map((f) => f._id)}
+          rows={rangeFunds.map((f) => [
             fmtDate(f.createdAt),
             f.description || <span key="d" className="muted">—</span>,
             <span key="a" className="amount ok">{inr(f.amount)}</span>,
@@ -177,10 +182,10 @@ export default function CreditNoteScreen() {
             </div>,
           ])}
         />
-        <Totals items={[["Opening balance", inr(opening)], ["Total entry amount", inr(fundsAdded)], ["Closing balance", inr(balance)]]} />
-        {selected !== monthIndex() && (
+        <Totals items={[["Opening balance", inr(opening)], ["Total entry amount", inr(fundsAdded)], ["Closing balance", inr(closing)]]} />
+        {!showsToday && (
           <div style={{ marginTop: 12 }}>
-            <Badge tone="neutral" dot={false}>New funds are booked into the current month</Badge>
+            <Badge tone="neutral" dot={false}>New funds are booked on today&apos;s date</Badge>
           </div>
         )}
       </Card>
@@ -190,11 +195,8 @@ export default function CreditNoteScreen() {
           entry={editing === "new" ? null : editing}
           onClose={() => setEditing(null)}
           onSaved={() => {
-            // A new entry lands in the current month, so show that month.
-            if (editing === "new") {
-              setMonth(now.getMonth());
-              setYear(now.getFullYear());
-            }
+            // A new entry is dated today, so bring today into view.
+            if (editing === "new" && !showsToday) thisMonth();
             saved();
           }}
         />
@@ -224,7 +226,7 @@ function FundModal({ entry, onClose, onSaved }: { entry: CreditNote | null; onCl
   return (
     <Modal
       title={entry ? "Edit fund entry" : "Add fund"}
-      subtitle={entry ? `Added ${fmtDate(entry.createdAt)}` : "Booked into the current month"}
+      subtitle={entry ? `Added ${fmtDate(entry.createdAt)}` : "Booked on today's date"}
       width={520}
       onClose={() => !busy && onClose()}
       footer={

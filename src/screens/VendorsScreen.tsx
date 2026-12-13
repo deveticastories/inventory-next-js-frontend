@@ -192,7 +192,7 @@ export default function VendorsScreen() {
   );
 }
 
-const LEDGER_HEAD = ["Date", "Entry", "Reference", "Payable (+)", "Discount (−)", "Paid (−)", "Running outstanding"];
+const LEDGER_HEAD = ["Date", "Entry", "Reference", "Discount", "Paid", "Running outstanding"];
 
 const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9-]+/g, "_").replace(/^_+|_+$/g, "");
 
@@ -220,13 +220,24 @@ function VendorDetail({ id, onBack }: { id: string; onBack: () => void }) {
 
   const rangeErr = from && to && from > to ? "From date must be on or before the To date." : "";
   const term = search.trim().toLowerCase();
+  const inDateRange = (day: string) => rangeErr || ((!from || day >= from) && (!to || day <= to));
+  // Last purchase details filtered by date and invoice no search.
+  const shownPurchases = purchases.filter((p) => {
+    const day = isoDay(p.purchaseDate);
+    return (
+      inDateRange(day) &&
+      (!term || p.invoiceNo.toLowerCase().includes(term))
+    );
+  });
+  // Payment history lists payments only; "Payable after QC" entries stay out.
   const shown = paymentHistory
     .map((l, i) => ({ l, i }))
     .filter(({ l }) => {
       const day = isoDay(l.date);
       return (
-        (!term || l.reference.toLowerCase().includes(term) || l.type.toLowerCase().includes(term)) &&
-        (rangeErr || ((!from || day >= from) && (!to || day <= to)))
+        l.type === "Payment" &&
+        (!term || l.reference.toLowerCase().includes(term)) &&
+        inDateRange(day)
       );
     });
   const filtered = !!(term || from || to);
@@ -284,28 +295,9 @@ function VendorDetail({ id, onBack }: { id: string; onBack: () => void }) {
         </div>
       </Card>
 
-      <Card title="Last purchase details" icon="cart">
-        <DataTable
-          head={["Invoice no", "Date", "Actual billing", "Payable amount", "Paid amount", "Balance amount", "Status"]}
-          rowKeys={purchases.map((p) => p._id)}
-          rows={purchases.map((p) => {
-            const qc = p.qcStatus === "Done";
-            return [
-              <span key="i" className="mono">{p.invoiceNo}</span>,
-              fmtDate(p.purchaseDate),
-              p.actualBilling != null ? inr(p.actualBilling) : "—",
-              inr(p.invoiceAmount),
-              inr(p.paidAmount),
-              qc && p.balanceAmount !== null ? <span key="b" className="amount">{inr(p.balanceAmount)}</span> : "—",
-              qc ? <Badge key="s" tone="ok">QC done</Badge> : <Badge key="s" tone="warn">QC pending</Badge>,
-            ];
-          })}
-        />
-      </Card>
-
       <Card
-        title="Payment history"
-        icon="clock"
+        title="Last purchase details"
+        icon="cart"
         action={
           <div className="actions" style={{ marginTop: 0, gap: 6 }}>
             {filtered && (
@@ -321,7 +313,7 @@ function VendorDetail({ id, onBack }: { id: string; onBack: () => void }) {
       >
         <div className="grid">
           <Field label="Search">
-            <Input value={search} placeholder="Search by reference or entry type…" onChange={(e) => setSearch(e.target.value)} />
+            <Input value={search} placeholder="Search invoice no / reference…" onChange={(e) => setSearch(e.target.value)} />
           </Field>
           <Field label="From date">
             <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
@@ -331,7 +323,28 @@ function VendorDetail({ id, onBack }: { id: string; onBack: () => void }) {
           </Field>
         </div>
         <div className="mt">
-          <DataTable
+        <DataTable
+          head={["Invoice no", "Date", "Actual billing", "Payable amount", "Paid amount", "Balance amount", "Status"]}
+          empty={filtered ? "No matching purchases found" : "No purchases yet"}
+          rowKeys={shownPurchases.map((p) => p._id)}
+          rows={shownPurchases.map((p) => {
+            const qc = p.qcStatus === "Done";
+            return [
+              <span key="i" className="mono">{p.invoiceNo}</span>,
+              fmtDate(p.purchaseDate),
+              p.actualBilling != null ? inr(p.actualBilling) : "—",
+              inr(p.invoiceAmount),
+              inr(p.paidAmount),
+              qc && p.balanceAmount !== null ? <span key="b" className="amount">{inr(p.balanceAmount)}</span> : "—",
+              qc ? <Badge key="s" tone="ok">QC done</Badge> : <Badge key="s" tone="warn">QC pending</Badge>,
+            ];
+          })}
+        />
+        </div>
+      </Card>
+
+      <Card title="Payment history" icon="clock">
+        <DataTable
             head={[
               <input
                 key="all"
@@ -358,16 +371,14 @@ function VendorDetail({ id, onBack }: { id: string; onBack: () => void }) {
                 onChange={(e) => toggle(i, e.target.checked)}
               />,
               fmtDate(l.date),
-              <Badge key="t" tone={l.payable ? "warn" : "ok"}>{l.type}</Badge>,
+              <Badge key="t" tone="ok">{l.type}</Badge>,
               <span key="r" className="mono">{l.reference}</span>,
-              l.payable ? inr(l.payable) : "",
               l.discount ? inr(l.discount) : "",
               l.paid ? inr(l.paid) : "",
               <span key="run" className="amount">{inr(l.runningOutstanding)}</span>,
               <Button key="d" variant="ghost" size="sm" icon="download" title="Download PDF" aria-label="Download PDF" onClick={() => download([l])} />,
             ])}
           />
-        </div>
       </Card>
     </>
   );

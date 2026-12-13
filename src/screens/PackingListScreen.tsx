@@ -73,7 +73,7 @@ export default function PackingListScreen() {
 }
 
 function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onCancel: () => void; onCreated: () => void }) {
-  const { toast, confirm } = useUI();
+  const { toast } = useUI();
   const { busy, run } = useSubmit();
   const [date, setDate] = useState(today);
   const [salary, setSalary] = useState("");
@@ -157,6 +157,8 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
     if (styleErr) return toast(styleErr, "error");
     if (!Number.isInteger(q)) return toast("Qty must be a whole number", "error");
     if (q > (avail ?? 0)) return toast(`Only ${avail} available`, "error");
+    const dup = others.find((l) => l.product === prod);
+    if (dup) return toast(`${prod} is already added (style ${dup.style})`, "error");
     const line: Staged = { style: st, product: prod, vendor: ven, vendorName: stock!.vendor.vendorName, qty: q };
     const save = () => {
       if (editing) {
@@ -168,17 +170,7 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
       // Start the next style from a clean form.
       resetLine();
     };
-    // The same product from the same vendor under another style is allowed, but usually a slip — ask first.
-    // An edit that keeps its product and vendor was already confirmed, so it isn't asked again.
-    const was = lines.find((l) => l.style === editing);
-    const dup = was && was.product === prod && was.vendor === ven ? undefined : others.find((l) => l.product === prod && l.vendor === ven);
-    if (!dup) return save();
-    confirm(
-      <>
-        <b>{prod}</b> from <b>{line.vendorName}</b> is already added (style {dup.style}). Are you sure you want to add the same item again?
-      </>,
-      save,
-    );
+    save();
   };
 
   const create = () => {
@@ -271,7 +263,8 @@ function PackingForm({ lists, onCancel, onCreated }: { lists: PackingList[]; onC
           </Field>
           <Field label="Product name">
             <Combo
-              options={products.map((p) => ({ value: p.productName, label: p.productName }))}
+              // A product goes on the list once — hide ones already added (the line being edited keeps its own).
+              options={products.filter((p) => !others.some((l) => l.product === p.productName)).map((p) => ({ value: p.productName, label: p.productName }))}
               value={prod}
               onChange={(v) => {
                 setProd(v);

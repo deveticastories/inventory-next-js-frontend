@@ -14,7 +14,7 @@ import { useApi } from "@/hooks/useApi";
 import { useSubmit } from "@/hooks/useSubmit";
 import { createExpense, getAllExpenses } from "@/services/ExpenseServices";
 import type { PayMode } from "@/types";
-import { fmtDate, inr, num, plural, sum, today } from "@/utils/Format";
+import { fmtDate, inr, num, sum, today } from "@/utils/Format";
 import { amountError, cleanExpenseType, EXPENSE_TYPE_MAX, expenseTypeError } from "@/utils/Validation";
 
 export default function ExpensesScreen() {
@@ -66,7 +66,7 @@ export default function ExpensesScreen() {
       />
       <StatGrid>
         <StatCard label="Total booked" value={total} format={inr} icon="wallet" />
-        <StatCard label="Open (not attached)" value={sum(open, (e) => e.amount)} format={inr} icon="clock" hint={plural(open.length, "entry", "entries")} />
+        <StatCard label="Open (not attached)" value={sum(open, (e) => e.amount)} format={inr} icon="clock" />
         <StatCard label="Attached to packing" value={total - sum(open, (e) => e.amount)} format={inr} icon="package" />
       </StatGrid>
       {creating && (

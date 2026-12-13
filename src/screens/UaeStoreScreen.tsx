@@ -43,6 +43,7 @@ export default function UaeStoreScreen() {
   const [tab, setTab] = useState<"main" | "ret">("main");
   const [modal, setModal] = useState<"return" | "transfer" | null>(null);
   const [editing, setEditing] = useState<ReturnInvoice | null>(null);
+  const [viewing, setViewing] = useState<ReturnInvoice | null>(null);
   const [invoiceView, setInvoiceView] = useState(false);
   const mainF = useListFilter<Sort>("date");
   const retF = useListFilter<Sort>("date");
@@ -61,6 +62,23 @@ export default function UaeStoreScreen() {
     if (key) returnedTotal.set(key, (returnedTotal.get(key) ?? 0) + sum(r.products, (p) => p.returnValue));
   }
   const billOf = new Map((bills.data ?? []).map((b) => [b._id, b]));
+  // A return can carry several styles (and an older bill the same style on several lines) — the return
+  // store shows one row per return (RET-xxxx), with its qty and value added up across every style.
+  const retRows = [
+    ...ret.data
+      .reduce((m, x) => {
+        const was = m.get(x.returnId);
+        const value = x.returnedQty * x.unitPrice;
+        m.set(
+          x.returnId,
+          was
+            ? { ...was, returnedQty: was.returnedQty + x.returnedQty, inStore: was.inStore + x.inStore, returnValue: was.returnValue + value, styles: [...was.styles, x] }
+            : { ...x, returnValue: value, styles: [x] },
+        );
+        return m;
+      }, new Map<string, UaeReturnRow & { returnValue: number; styles: UaeReturnRow[] }>())
+      .values(),
+  ];
   const pending = !bills.data && !bills.error ? "…" : "—";
 
   const download = (r: ReturnInvoice, bill?: Billing) => {
@@ -151,56 +169,81 @@ export default function UaeStoreScreen() {
                   Return Invoice
                 </Button>
               }
-              head={["Invoice no", "Style no", "Invoice date", "Invoice value", "Received amount", "Balance amount", "Return date", "Return value", "Return amount", ""]}
-              rows={ret.data
-                .filter((x) => hit(retF.q, x.styleNo, x.productName, x.invoiceNo))
+              head={["Return no", "Invoice no", "Invoice date", "Invoice value", "Received amount", "Balance amount", "Return date", "Return value", "Refund amount", "Refundable amount", "Receivable amount", ""]}
+              rows={retRows
+                .filter((x) => hit(retF.q, x.invoiceNo, x.returnNo, ...x.styles.flatMap((y) => [y.styleNo, y.productName])))
                 .sort(cmp(retF.s, (x) => x.returnDate))
                 .map((x) => {
                   const b = billOf.get(x.invoice);
                   const returned = returnedTotal.get(x.invoice) ?? x.invoiceValue - x.updatedInvoiceValue;
-                  // Return value = invoice value − return product total amount.
-                  const returnValue = x.invoiceValue - returned;
-                  // Balance as shown in the Balance amount column (a refund due is negative).
-                  const balance = b ? b.balanceAmount - (b.refundDue ?? 0) : 0;
+                  // Per-row return value = Σ qty returned × unit price over the return's styles (matches Create Return total).
+                  const rowReturnValue = x.returnValue;
+                  const styleList = x.styles.map((y) => `${y.styleNo} ${y.productName} · ${y.returnedQty} pcs`).join("\n");
                   return [
-                    <span key="i" className="mono">{x.invoiceNo}</span>,
-                    <span key="s" className="mono" title={`${x.productName} · ${x.returnedQty} pcs · ${x.reason}`}>
-                      {x.styleNo}
-                    </span>,
+                    <b key="r" className="mono" title={`${x.reason}\n${styleList}`}>{x.returnNo}</b>,
+                    <span key="i" className="mono" title={`${x.returnNo} · ${x.reason}\n${styleList}`}>{x.invoiceNo}</span>,
                     b ? fmtDate(b.date) : pending,
                     aed(x.invoiceValue),
                     b ? aed(totalPaid(b)) : pending,
-                    // Overpaid after returns: show the refund owed to the customer as a negative balance (as on Billing).
+                    // Balance amount = invoice value − received amount.
                     !b ? (
                       pending
-                    ) : (b.refundDue ?? 0) > 0.005 ? (
-                      <span key="bal" className="amount" title="Refund due to the customer">
-                        −{aed(b.refundDue ?? 0)}
-                      </span>
-                    ) : (
-                      <span
-                        key="bal"
-                        className={`amount ${b.balanceAmount > BAL_EPS ? "bad" : "ok"}`}
-                        title={`Return value ${aed(b.netAmount)} − received ${aed(totalPaid(b))}${
-                          (b.refundedAmount ?? 0) > 0.005 ? ` + refunded on return ${aed(b.refundedAmount ?? 0)}` : ""
-                        }`}
-                      >
-                        {aed(b.balanceAmount)}
-                      </span>
-                    ),
+                    ) : (() => {
+                      const bal = x.invoiceValue - totalPaid(b);
+                      return (
+                        <span key="bal" className={`amount ${bal > BAL_EPS ? "bad" : "ok"}`} title={`Invoice value ${aed(x.invoiceValue)} − received ${aed(totalPaid(b))}`}>
+                          {aed(bal)}
+                        </span>
+                      );
+                    })(),
                     fmtDate(x.returnDate),
-                    <span key="rv" className="amount" title={`Invoice value ${aed(x.invoiceValue)} − return product total ${aed(returned)}`}>
-                      {aed(returnValue)}
+                    <span key="rv" className="amount" title={x.styles.map((y) => `${y.styleNo}: ${y.returnedQty} pcs × ${aed(y.unitPrice)}`).join("\n")}>
+                      {aed(rowReturnValue)}
                     </span>,
-                    // Return amount = return value − balance.
-                    b ? (
-                      <span key="ra" className="amount" title={`Return value ${aed(returnValue)} − balance ${aed(balance)}`}>
-                        {aed(returnValue - balance)}
-                      </span>
-                    ) : (
+                    // Refund amount = invoice value − return value.
+                    <span key="ra" className="amount" title={`Invoice value ${aed(x.invoiceValue)} − return value ${aed(rowReturnValue)}`}>
+                      {aed(x.invoiceValue - rowReturnValue)}
+                    </span>,
+                    // Refundable amount = refund amount − balance amount (hidden when the row is receivable).
+                    !b ? (
                       pending
-                    ),
+                    ) : x.invoiceValue - rowReturnValue < x.invoiceValue - totalPaid(b) ? (
+                      <span key="rfa" className="muted">—</span>
+                    ) : (() => {
+                      const bal = x.invoiceValue - totalPaid(b);
+                      const refundAmount = x.invoiceValue - rowReturnValue;
+                      const refundable = refundAmount - bal;
+                      return (
+                        <span key="rfa" className={`amount ${refundable > BAL_EPS ? "ok" : ""}`} title={`Refund amount ${aed(refundAmount)} − balance ${aed(bal)}`}>
+                          {aed(refundable)}
+                        </span>
+                      );
+                    })(),
+                    // Receivable amount = return value − balance amount, only when refund amount < balance amount.
+                    !b ? (
+                      pending
+                    ) : (() => {
+                      const received = totalPaid(b);
+                      const refundAmount = x.invoiceValue - rowReturnValue;
+                      const bal = x.invoiceValue - received;
+                      if (!(refundAmount < bal)) return <span key="rca" className="muted">—</span>;
+                      const receivable = rowReturnValue - bal;
+                      return (
+                        <span key="rca" className="amount" title={`Return value ${aed(rowReturnValue)} − balance ${aed(bal)}`}>
+                          {aed(Math.abs(receivable))}
+                        </span>
+                      );
+                    })(),
                     <div key="a" className="actions" style={{ marginTop: 0, gap: 6, flexWrap: "nowrap" }}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon="eye"
+                        disabled={!returnOf.has(x.returnId)}
+                        title={`View ${x.returnNo}`}
+                        aria-label={`View ${x.returnNo}`}
+                        onClick={() => setViewing(returnOf.get(x.returnId) ?? null)}
+                      />
                       <Button
                         variant="ghost"
                         size="sm"
@@ -229,11 +272,108 @@ export default function UaeStoreScreen() {
         </div>
       )}
 
-      {modal === "return" && <ReturnModal onClose={() => setModal(null)} onDone={q.reload} />}
+      {modal === "return" && <ReturnModal returns={returns} onClose={() => setModal(null)} onDone={q.reload} />}
       {modal === "transfer" && <TransferMainModal rows={ret.data} onClose={() => setModal(null)} onDone={q.reload} />}
       {invoiceView && <ReturnInvoiceModal rows={ret.data} returns={returns} bills={billOf} onDownload={download} onClose={() => setInvoiceView(false)} />}
+      {viewing && (
+        <ReturnDetailsModal
+          r={viewing}
+          bill={viewing.invoice ? billOf.get(viewing.invoice._id) : undefined}
+          onDownload={() => download(viewing, viewing.invoice ? billOf.get(viewing.invoice._id) : undefined)}
+          onClose={() => setViewing(null)}
+        />
+      )}
       {editing && <EditReturnModal key={editing._id} r={editing} onClose={() => setEditing(null)} onDone={q.reload} />}
     </>
+  );
+}
+
+/** Everything about one return (RET-xxxx): its invoice, settlement and every style returned. */
+function ReturnDetailsModal({ r, bill, onDownload, onClose }: { r: ReturnInvoice; bill?: Billing; onDownload: () => void; onClose: () => void }) {
+  const inv = r.invoice;
+  const total = sum(r.products, (p) => p.returnValue);
+  const received = bill ? totalPaid(bill) : undefined;
+  return (
+    <Modal
+      title={`Return ${r.returnNo}`}
+      subtitle={`Against invoice ${r.invoiceNo}`}
+      onClose={onClose}
+      width={900}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Close
+          </Button>
+          <Button icon="download" onClick={onDownload}>
+            Download PDF
+          </Button>
+        </>
+      }
+    >
+      <div className="grid">
+        <Field label="Return no">
+          <Value strong><span className="mono">{r.returnNo}</span></Value>
+        </Field>
+        <Field label="Return date">
+          <Value>{fmtDate(r.returnDate)}</Value>
+        </Field>
+        <Field label="Return type">
+          <Value>{r.returnType}</Value>
+        </Field>
+        <Field label="Reason">
+          <Value><Badge tone={r.reason === "Damage" ? "bad" : "warn"}>{r.reason}</Badge></Value>
+        </Field>
+        <Field label="Refund mode">
+          <Value>{r.refundMode ?? "Credit Adjustment"}</Value>
+        </Field>
+        <Field label="Remarks">
+          <Value>{r.remarks || "—"}</Value>
+        </Field>
+      </div>
+      <div className="grid mt">
+        <Field label="Invoice no">
+          <Value><span className="mono">{r.invoiceNo}</span></Value>
+        </Field>
+        <Field label="Invoice date">
+          <Value>{inv ? fmtDate(inv.date) : "—"}</Value>
+        </Field>
+        <Field label="Customer">
+          <Value>{inv?.customer ? `${inv.customer.name}${inv.customer.contactNo ? ` · ${inv.customer.contactNo}` : ""}` : "—"}</Value>
+        </Field>
+        <Field label="Invoice value">
+          <Value>{inv ? aed(inv.invoiceTotal) : "—"}</Value>
+        </Field>
+        <Field label="Received amount">
+          <Value>{received === undefined ? "—" : aed(received)}</Value>
+        </Field>
+        <Field label="Balance amount">
+          <Value>{inv && received !== undefined ? aed(inv.invoiceTotal - received) : "—"}</Value>
+        </Field>
+      </div>
+      <div className="mt">
+        <DataTable
+          head={["Style no", "Product", "Returned qty", "Unit price", "Return value", "In return store", "Moved to main"]}
+          rowKeys={r.products.map((p) => p._id)}
+          rows={r.products.map((p) => [
+            <span key="s" className="mono">{p.styleNo}</span>,
+            <b key="p">{p.productName}</b>,
+            p.returnedQty,
+            aed(p.unitPrice),
+            <span key="v" className="amount bad">{aed(p.returnValue)}</span>,
+            p.inStore,
+            movedOf(p),
+          ])}
+        />
+      </div>
+      <div className="grid mt">
+        <Field label="Total returned qty">
+          <Value strong>{sum(r.products, (p) => p.returnedQty)}</Value>
+        </Field>
+        <Field label="Total return value">
+          <Value strong><span className="amount bad">{aed(total)}</span></Value>
+        </Field>
+      </div>
+    </Modal>
   );
 }
 
@@ -358,7 +498,7 @@ function TransferMainModal({ rows, onClose, onDone }: { rows: UaeReturnRow[]; on
   );
 }
 
-function ReturnModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function ReturnModal({ returns, onClose, onDone }: { returns: ReturnInvoice[]; onClose: () => void; onDone: () => void }) {
   const { toast } = useUI();
   const { busy, run } = useSubmit();
   const [inv, setInv] = useState("");
@@ -373,9 +513,14 @@ function ReturnModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
   const bills = useApi(() => getAllBillings());
   const rq = useApi<Returnable | null>(() => (inv ? getReturnable(inv) : Promise.resolve(null)), [inv]);
   const rows = rq.data && rq.data.invoice._id === inv ? rq.data.products : [];
+  // An invoice can be returned only once — every style being returned goes on that one return.
+  const returnedOn = new Map(returns.filter((r) => r.invoice).map((r) => [r.invoice!._id, r.returnNo]));
+  const bill = bills.data?.find((b) => b._id === inv);
+  const already = inv ? returnedOn.get(inv) : undefined;
 
   const submit = () => {
     if (!inv) return toast("Select an invoice", "error");
+    if (already) return toast(`This invoice already has a return (${already}) — edit that return instead`, "error");
     const chosen = full ? rows.map((_, i) => i).filter((i) => rows[i]!.returnableQty > 0) : picked;
     const picks: { billingProduct: string; qty: number }[] = [];
     for (const i of chosen) {
@@ -385,6 +530,9 @@ function ReturnModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
       if (q > 0) picks.push({ billingProduct: r.billingProduct, qty: q });
     }
     if (!picks.length) return toast("Select products and enter return qty", "error");
+    const value = sum(picks, (p) => p.qty * rows.find((r) => r.billingProduct === p.billingProduct)!.unitPrice);
+    if (bill && value > bill.invoiceTotal + BAL_EPS)
+      return toast(`Return amount ${aed(value)} can't be more than the invoice amount ${aed(bill.invoiceTotal)}`, "error");
     run(async () => {
       await createReturn({
         invoice: inv,
@@ -411,7 +559,7 @@ function ReturnModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button icon="check" onClick={submit} disabled={busy}>
+          <Button icon="check" onClick={submit} disabled={busy || !!already}>
             Submit
           </Button>
         </>
@@ -421,7 +569,7 @@ function ReturnModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
       <div className="grid">
         <Field label="Select invoice">
           <Combo
-            options={billingOptions(bills.data ?? [])}
+            options={billingOptions(bills.data ?? []).map((o) => (returnedOn.has(o.value) ? { ...o, label: `${o.label} · returned (${returnedOn.get(o.value)})` } : o))}
             value={inv}
             onChange={(v) => {
               setInv(v);
@@ -444,38 +592,60 @@ function ReturnModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
           <Input value={remarks} maxLength={500} placeholder="e.g. Stitching defect" onChange={(e) => setRemarks(e.target.value)} />
         </Field>
       </div>
+      {already && <Notice>This invoice already has a return ({already}). Only one return is allowed per invoice — use Edit on that return to change it.</Notice>}
       {inv && rq.error && <LoadState error={rq.error} onRetry={rq.reload} />}
-      {rows.length > 0 && (
-        <div className="mt">
-          <DataTable
-            head={["", "Style no", "Product", "Invoiced", "Returnable", "Return qty"]}
-            rowKeys={rows.map((r) => r.billingProduct)}
-            rows={rows.map((r, i) => [
-              <input
-                key="c"
-                type="checkbox"
-                disabled={r.returnableQty <= 0 || full}
-                checked={full ? r.returnableQty > 0 : picked.includes(i)}
-                onChange={(e) => setPicked(e.target.checked ? [...picked, i] : picked.filter((x) => x !== i))}
-              />,
-              <span key="s" className="mono">{r.styleNo}</span>,
-              r.productName,
-              r.invoicedQty,
-              r.returnableQty,
-              <Input
-                key="q"
-                className="sm"
-                type="number"
-                min={0}
-                max={r.returnableQty}
-                readOnly={full || r.returnableQty <= 0}
-                value={full ? String(r.returnableQty) : (qtys[i] ?? "")}
-                onChange={(e) => setQtys({ ...qtys, [i]: e.target.value })}
-              />,
-            ])}
-          />
-        </div>
-      )}
+      {!already && rows.length > 0 && (() => {
+        const returnQtyOf = (i: number) => {
+          const r = rows[i]!;
+          if (full) return r.returnableQty;
+          if (!picked.includes(i)) return 0;
+          return num(qtys[i] ?? "");
+        };
+        const returnTotal = sum(rows.map((_, i) => returnQtyOf(i) * rows[i]!.unitPrice), (v) => v);
+        return (
+          <>
+            <div className="mt">
+              <DataTable
+                head={["", "Style no", "Product", "Invoiced", "Returnable", "Return qty"]}
+                rowKeys={rows.map((r) => r.billingProduct)}
+                rows={rows.map((r, i) => [
+                  <input
+                    key="c"
+                    type="checkbox"
+                    disabled={r.returnableQty <= 0 || full}
+                    checked={full ? r.returnableQty > 0 : picked.includes(i)}
+                    onChange={(e) => setPicked(e.target.checked ? [...picked, i] : picked.filter((x) => x !== i))}
+                  />,
+                  <span key="s" className="mono">{r.styleNo}</span>,
+                  r.productName,
+                  r.invoicedQty,
+                  r.returnableQty,
+                  <Input
+                    key="q"
+                    className="sm"
+                    type="number"
+                    min={0}
+                    max={r.returnableQty}
+                    readOnly={full || r.returnableQty <= 0}
+                    value={full ? String(r.returnableQty) : (qtys[i] ?? "")}
+                    onChange={(e) => setQtys({ ...qtys, [i]: e.target.value })}
+                  />,
+                ])}
+              />
+            </div>
+            <div className="grid mt">
+              <Field label="Total amount" error={bill && returnTotal > bill.invoiceTotal + BAL_EPS ? `More than the invoice amount ${aed(bill.invoiceTotal)}` : undefined}>
+                <Value strong><span className={`amount ${returnTotal > 0 ? "bad" : ""}`}>{aed(returnTotal)}</span></Value>
+              </Field>
+              {bill && (
+                <Field label="Invoice amount">
+                  <Value>{aed(bill.invoiceTotal)}</Value>
+                </Field>
+              )}
+            </div>
+          </>
+        );
+      })()}
     </Modal>
   );
 }

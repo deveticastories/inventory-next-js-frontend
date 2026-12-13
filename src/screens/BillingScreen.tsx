@@ -74,6 +74,7 @@ export const billPdf = (b: Billing, customers: Customer[]) => {
         : []),
       refundDue > 0 ? ["Refund due", nf(refundDue)] : ["Balance due", nf(b.balanceAmount)],
     ],
+    highlight: "Balance due",
     wordsLabel: "Amount Chargeable (in words)",
     declaration: "We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.",
   });
@@ -180,6 +181,8 @@ function BillForm({
   const [qty, setQty] = useState("");
   const [price, setPrice] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
+  /** Stock id of the line being edited. */
+  const [editing, setEditing] = useState<string | null>(null);
   const [paid, setPaid] = useState(false);
   const [paidAmt, setPaidAmt] = useState("");
 
@@ -190,8 +193,11 @@ function BillForm({
   const payErr = paid ? amountError(paidAmt, total) : "";
   const full = paid && !payErr && round2(num(paidAmt)) === total;
 
+  // Lines other than the one being edited — its own qty must not count against it.
+  const others = lines.filter((l) => l.stockId !== editing);
   const u = stock.find((x) => x._id === sty);
-  const avail = u ? u.qty - sum(lines.filter((l) => l.stockId === u._id), (l) => l.qty) : null;
+  const dupErr = u && others.some((l) => l.stockId === u._id) ? `Style ${u.styleNo} is already added — edit that line instead` : null;
+  const avail = u ? u.qty - sum(others.filter((l) => l.stockId === u._id), (l) => l.qty) : null;
   // Inline errors, shown as soon as a value is typed.
   const qtyErr = u ? qtyError(qty, { label: "Qty", max: avail! }) : null;
   const priceErr = (() => {
@@ -205,17 +211,38 @@ function BillForm({
   })();
   const dateErr = date && date > today() ? "Invoice date cannot be in the future" : null;
 
+  const resetLine = () => {
+    setEditing(null);
+    setSty("");
+    setQty("");
+    setPrice("");
+  };
+
+  const startEdit = (l: Line) => {
+    setEditing(l.stockId);
+    setSty(l.stockId);
+    setQty(String(l.qty));
+    setPrice(l.price.toFixed(2));
+  };
+
   const add = () => {
     // Prices are in fils: round first so the unit price shown and the line amount always agree.
     const q = num(qty), p = round2(num(price));
     if (!u) return toast("Select a style", "error");
+    if (dupErr) return toast(dupErr, "error");
     if (!qty.trim()) return toast("Enter the qty", "error");
     if (qtyErr) return toast(qtyErr, "error");
     if (!price.trim()) return toast("Enter the selling price", "error");
     if (priceErr) return toast(priceErr, "error");
-    setLines([...lines, { stockId: u._id, style: u.styleNo, product: u.productName, qty: q, price: p }]);
-    setPrice(p.toFixed(2));
-    setQty("");
+    const line: Line = { stockId: u._id, style: u.styleNo, product: u.productName, qty: q, price: p };
+    if (editing) {
+      setLines(lines.map((l) => (l.stockId === editing ? line : l)));
+      toast(`Style ${u.styleNo} updated`);
+    } else {
+      setLines([...lines, line]);
+    }
+    // Start the next style from a clean form.
+    resetLine();
   };
 
   const generate = () => {
@@ -263,9 +290,10 @@ function BillForm({
         </Field>
       </div>
       <div className="row mt">
-        <Field label="Style no">
+        <Field label="Style no" error={dupErr}>
           <Combo
-            options={stock.filter((x) => x.qty > 0).map((x) => ({ value: x._id, label: `${x.styleNo} — ${x.productName}` }))}
+            // A style already on the invoice is edited in place, not added twice.
+            options={stock.filter((x) => x.qty > 0 && !others.some((l) => l.stockId === x._id)).map((x) => ({ value: x._id, label: `${x.styleNo} — ${x.productName}` }))}
             value={sty}
             onChange={(v) => {
               setSty(v);
@@ -293,23 +321,42 @@ function BillForm({
             onKeyDown={(e) => e.key === "Enter" && add()}
           />
         </Field>
-        <Button icon="plus" onClick={add} disabled={!!qtyErr || !!priceErr}>
-          Add
+        <Button icon={editing ? "check" : "plus"} onClick={add} disabled={!!dupErr || !!qtyErr || !!priceErr}>
+          {editing ? "Update" : "Add"}
         </Button>
+        {editing && (
+          <Button variant="ghost" onClick={resetLine}>
+            Cancel edit
+          </Button>
+        )}
       </div>
       <div className="mt">
         <DataTable
           head={["Style no", "Product", "Qty", "Unit price", "Amount", ""]}
           empty="No items added"
-          rows={lines.map((l, i) => [
+          rowKeys={lines.map((l) => l.stockId)}
+          rows={lines.map((l) => [
             <span key="s" className="mono">{l.style}</span>,
             <b key="p">{l.product}</b>,
             l.qty,
             aed(l.price),
             <span key="a" className="amount">{aed(l.qty * l.price)}</span>,
-            <Button key="r" variant="ghost" size="sm" icon="trash" onClick={() => setLines(lines.filter((_, j) => j !== i))}>
-              Remove
-            </Button>,
+            <div key="r" className="actions" style={{ marginTop: 0, gap: 6, flexWrap: "nowrap" }}>
+              <Button variant="ghost" size="sm" icon="edit" onClick={() => startEdit(l)} disabled={editing === l.stockId}>
+                {editing === l.stockId ? "Editing…" : "Edit"}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="trash"
+                onClick={() => {
+                  if (editing === l.stockId) resetLine();
+                  setLines(lines.filter((x) => x.stockId !== l.stockId));
+                }}
+              >
+                Remove
+              </Button>
+            </div>,
           ])}
         />
       </div>

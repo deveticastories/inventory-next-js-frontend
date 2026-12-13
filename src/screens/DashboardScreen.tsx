@@ -43,7 +43,7 @@ export default function DashboardScreen() {
             <div className="eyebrow" style={{ color: "#C7D2FE", background: "none", WebkitTextFillColor: "#C7D2FE" }}>
               Overview
             </div>
-            <h1>Welcome back, {name.split(" ")[0]} 👋</h1>
+            <h1>Welcome back, {name.split(" ")[0]}</h1>
             <p>Quick view of purchasing, stock, sales and cash across your India and UAE stores.</p>
           </div>
           <div className="hero-meta">

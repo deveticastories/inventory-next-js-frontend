@@ -29,7 +29,6 @@ export default function StatCard({
       </div>
       <div className={`stat-value ${typeof value === "number" && value < 0 ? "neg" : ""}`}>{typeof value === "number" ? <AnimatedNumber value={value} format={format} /> : value}</div>
       {hint && <div className="stat-hint">{hint}</div>}
-      <span className="stat-glow" />
     </div>
   );
 }

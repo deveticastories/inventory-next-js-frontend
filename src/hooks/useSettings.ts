@@ -4,7 +4,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { getSettings } from "@/services/SettingsServices";
 import type { Settings } from "@/types";
 
-/* Transit rates are shown in the top bar and edited on Transit — share one copy. */
+/* Transit rates are edited on Transit — share one copy. */
 let current: Settings | null = null;
 let loading = false;
 const listeners = new Set<() => void>();

@@ -14,6 +14,8 @@ export default function AnimatedNumber({
 }) {
   const [shown, setShown] = useState(0);
   const from = useRef(0);
+  // What is on screen right now, so a change mid-animation continues from here instead of jumping.
+  const current = useRef(0);
 
   useEffect(() => {
     const ms = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : duration;
@@ -23,7 +25,8 @@ export default function AnimatedNumber({
     const tick = (t: number) => {
       const k = ms ? Math.min(1, (t - start) / ms) : 1;
       const eased = 1 - Math.pow(1 - k, 3);
-      setShown(a + (value - a) * eased);
+      current.current = a + (value - a) * eased;
+      setShown(current.current);
       if (k < 1) raf = requestAnimationFrame(tick);
       else from.current = value;
     };
@@ -32,13 +35,14 @@ export default function AnimatedNumber({
     // stay on the old value until a reload. Always land on the final value once the animation should be over.
     const settle = setTimeout(() => {
       cancelAnimationFrame(raf);
+      current.current = value;
       setShown(value);
       from.current = value;
     }, ms + 50);
     return () => {
       cancelAnimationFrame(raf);
       clearTimeout(settle);
-      from.current = value;
+      from.current = current.current;
     };
   }, [value, duration]);
 

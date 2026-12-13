@@ -1,8 +1,6 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useSession } from "@/hooks/useSession";
-import { useSettings } from "@/hooks/useSettings";
 import { logout } from "@/services/AuthenticationServices";
 import { findNav, NAV } from "@/utils/Navigation";
 import Button from "./Button";
@@ -12,8 +10,6 @@ import { useUI } from "./UIProvider";
 export default function Topbar({ onMenu }: { onMenu: () => void }) {
   const path = usePathname();
   const router = useRouter();
-  const session = useSession();
-  const settings = useSettings(!!session);
   const { confirm, toast } = useUI();
   const item = findNav(path);
   const group = NAV.find((g) => g.items.includes(item!))?.title;
@@ -29,11 +25,6 @@ export default function Topbar({ onMenu }: { onMenu: () => void }) {
         <b>{item?.label ?? "Dashboard"}</b>
       </div>
       <span className="grow" />
-      {settings && (
-        <span className="rate-chip" title="Exchange rate used in Transit">
-          <Icon name="globe" size={14} />1 AED = ₹{settings.exchangeRate}
-        </span>
-      )}
       <span className="route-chip">
         <i />
         IND ⇄ UAE

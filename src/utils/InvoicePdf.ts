@@ -30,6 +30,8 @@ export interface InvoicePdfData {
   total: number;
   /** Rows under the grand total (payments, balances). */
   after?: [string, string][];
+  /** Label of an `after` row to draw emphasised (larger, bold), e.g. "Balance due". */
+  highlight?: string;
   wordsLabel: string;
   /** Extra [label, text] blocks under the amount in words, e.g. remarks. */
   notes?: [string, string][];
@@ -214,7 +216,14 @@ export function invoicePdf(d: InvoicePdfData) {
   pdf.text(nf(d.total), R - PAD, ry, { size: 12.5, bold: true, align: "right" });
   ry += 5;
   pdf.line(MID, ry, R, ry, "#111111", 0.5);
-  (d.after ?? []).forEach(([k, v]) => row(k, v));
+  (d.after ?? []).forEach(([k, v]) => {
+    if (k !== d.highlight) return row(k, v);
+    ry += 6;
+    ry += 11;
+    pdf.text(k, rx, ry, { size: 10.5, bold: true });
+    pdf.text(v, R - PAD, ry, { size: 10.5, bold: true, align: "right" });
+    ry += 5;
+  });
   ry += 12;
   pdf.text("E. & O.E", R - PAD, ry, { size: 8, italic: true, align: "right" });
 
