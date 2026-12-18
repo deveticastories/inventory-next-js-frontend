@@ -74,7 +74,7 @@ export const billPdf = (b: Billing, customers: Customer[]) => {
         : []),
       refundDue > 0 ? ["Refund due", nf(refundDue)] : ["Balance due", nf(b.balanceAmount)],
     ],
-    highlight: "Balance due",
+    highlight: ["Paid at billing", "Balance due", "Refund due"],
     wordsLabel: "Amount Chargeable (in words)",
     declaration: "We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.",
   });

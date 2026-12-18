@@ -15,7 +15,7 @@ export function customerStatementPdf(
   const totals: [string, string][] = [
     ["Invoice Amount", nf(sum(invoices, (b) => b.invoiceTotal))],
     ["Less: Return Value", nf(sum(invoices, (b) => b.returnAmount))],
-    ["Paid Amount", nf(sum(invoices, (b) => b.paidAmount ?? 0))],
+    ["Paid at billing", nf(sum(invoices, (b) => b.paidAmount ?? 0))],
     ["Received Amount", nf(sum(invoices, (b) => b.receivedAmount))],
   ];
   const refunded = sum(invoices, (b) => b.refundedAmount ?? 0);
@@ -74,6 +74,8 @@ export function customerStatementPdf(
     totalLabel: "Balance Due",
     total: balance,
     after: [],
+    highlight: ["Paid at billing"],
+    highlightTotal: true,
     words: `${aedInWords(balance)} (AED ${nf(balance)})`,
     currencyNote: "All amounts are in UAE Dirham (AED). Paid Amount is paid at billing; Received Amount is from receipt entries.",
     declaration: "Certified that the above statement is a true extract of the customer's account as recorded in our books.",

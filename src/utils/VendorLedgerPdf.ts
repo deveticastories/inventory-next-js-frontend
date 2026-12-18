@@ -60,6 +60,8 @@ export function vendorLedgerPdf(v: Vendor, entries: VendorLedgerEntry[], period:
     totalLabel,
     total,
     after: one ? [["Outstanding after entry", nf(closing)]] : [],
+    highlight: ["Total Paid (-)", "Outstanding after entry"],
+    highlightTotal: true,
     words: `${inrInWords(total)} (Rs. ${nf(total)})`,
     currencyNote: "All amounts are in Indian Rupees (Rs.)",
     declaration: one

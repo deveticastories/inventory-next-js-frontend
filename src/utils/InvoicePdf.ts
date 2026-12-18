@@ -30,8 +30,8 @@ export interface InvoicePdfData {
   total: number;
   /** Rows under the grand total (payments, balances). */
   after?: [string, string][];
-  /** Label of an `after` row to draw emphasised (larger, bold), e.g. "Balance due". */
-  highlight?: string;
+  /** Labels of `after` rows to draw emphasised (bold, in a shaded box), e.g. ["Balance due"]. */
+  highlight?: string[];
   wordsLabel: string;
   /** Extra [label, text] blocks under the amount in words, e.g. remarks. */
   notes?: [string, string][];
@@ -52,6 +52,20 @@ const COLS = [24, 0, 74, 62, 30, 84];
 COLS[1] = W - COLS.reduce((a, b) => a + b, 0);
 const COL_X = COLS.map((_, i) => L + COLS.slice(0, i).reduce((a, b) => a + b, 0));
 const colRight = (i: number) => COL_X[i]! + COLS[i]! - PAD;
+
+/**
+ * Totals-box row drawn emphasised: bold text in a grey shaded, bordered band across the right
+ * half, so key amounts (paid, balance) read at a glance and survive black-and-white printing.
+ * `y` is the previous row's baseline; returns the baseline to continue from.
+ */
+export function highlightRow(pdf: Pdf, label: string, value: string, y: number) {
+  const top = y + 5;
+  const h = 20;
+  pdf.rect(MID + 2, top, R - MID - 4, h, { fill: "#EDEDED", stroke: "#111111" });
+  pdf.text(label, MID + PAD + 2, top + 14, { size: 10.5, bold: true });
+  pdf.text(value, R - PAD - 2, top + 14, { size: 10.5, bold: true, align: "right" });
+  return top + h + 1;
+}
 
 export const pcs = (n: number) => `${n.toLocaleString("en-IN")} Pcs`;
 
@@ -217,12 +231,8 @@ export function invoicePdf(d: InvoicePdfData) {
   ry += 5;
   pdf.line(MID, ry, R, ry, "#111111", 0.5);
   (d.after ?? []).forEach(([k, v]) => {
-    if (k !== d.highlight) return row(k, v);
-    ry += 6;
-    ry += 11;
-    pdf.text(k, rx, ry, { size: 10.5, bold: true });
-    pdf.text(v, R - PAD, ry, { size: 10.5, bold: true, align: "right" });
-    ry += 5;
+    if (!d.highlight?.includes(k)) return row(k, v);
+    ry = highlightRow(pdf, k, v, ry);
   });
   ry += 12;
   pdf.text("E. & O.E", R - PAD, ry, { size: 8, italic: true, align: "right" });

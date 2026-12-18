@@ -204,36 +204,24 @@ export default function UaeStoreScreen() {
                     <span key="ra" className="amount" title={`Invoice value ${aed(x.invoiceValue)} − return value ${aed(rowReturnValue)}`}>
                       {aed(x.invoiceValue - rowReturnValue)}
                     </span>,
-                    // Refundable amount = refund amount − balance amount (hidden when the row is receivable).
-                    !b ? (
-                      pending
-                    ) : x.invoiceValue - rowReturnValue < x.invoiceValue - totalPaid(b) ? (
-                      <span key="rfa" className="muted">—</span>
-                    ) : (() => {
-                      const bal = x.invoiceValue - totalPaid(b);
-                      const refundAmount = x.invoiceValue - rowReturnValue;
-                      const refundable = refundAmount - bal;
-                      return (
-                        <span key="rfa" className={`amount ${refundable > BAL_EPS ? "ok" : ""}`} title={`Refund amount ${aed(refundAmount)} − balance ${aed(bal)}`}>
-                          {aed(refundable)}
-                        </span>
-                      );
-                    })(),
-                    // Receivable amount = return value − balance amount, only when refund amount < balance amount.
-                    !b ? (
-                      pending
-                    ) : (() => {
-                      const received = totalPaid(b);
-                      const refundAmount = x.invoiceValue - rowReturnValue;
-                      const bal = x.invoiceValue - received;
-                      if (!(refundAmount < bal)) return <span key="rca" className="muted">—</span>;
-                      const receivable = rowReturnValue - bal;
-                      return (
-                        <span key="rca" className="amount" title={`Return value ${aed(rowReturnValue)} − balance ${aed(bal)}`}>
-                          {aed(Math.abs(receivable))}
-                        </span>
-                      );
-                    })(),
+                    // D = balance amount − return value: D > 0 is still receivable from the customer, D < 0 is refundable to them.
+                    ...(!b
+                      ? [pending, pending]
+                      : (() => {
+                          const bal = x.invoiceValue - totalPaid(b);
+                          const d = Math.round((bal - rowReturnValue) * 100) / 100;
+                          const receivable = d > 0 ? d : 0;
+                          const refundable = d < 0 ? Math.abs(d) : 0;
+                          const why = `Balance ${aed(bal)} − return value ${aed(rowReturnValue)} = ${aed(d)}`;
+                          return [
+                            <span key="rfa" className={`amount ${refundable > BAL_EPS ? "ok" : ""}`} title={why}>
+                              {aed(refundable)}
+                            </span>,
+                            <span key="rca" className={`amount ${receivable > BAL_EPS ? "bad" : ""}`} title={why}>
+                              {aed(receivable)}
+                            </span>,
+                          ];
+                        })()),
                     <div key="a" className="actions" style={{ marginTop: 0, gap: 6, flexWrap: "nowrap" }}>
                       <Button
                         variant="ghost"

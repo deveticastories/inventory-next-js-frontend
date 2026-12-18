@@ -1,6 +1,6 @@
 import { COMPANY } from "@/constants/Company";
 import { nf } from "./Format";
-import { L, MID, PAD, partyBlock, R, refGrid, W } from "./InvoicePdf";
+import { highlightRow, L, MID, PAD, partyBlock, R, refGrid, W } from "./InvoicePdf";
 import { Pdf } from "./Pdf";
 
 /**
@@ -35,6 +35,10 @@ export interface StatementPdfData {
   total: number;
   /** Rows under the bold total. */
   after: [string, string][];
+  /** Labels of `before` / `after` rows to draw emphasised (bold, in a shaded box), e.g. ["Paid at billing"]. */
+  highlight?: string[];
+  /** Draws the bold total itself in a shaded box (e.g. a statement's balance due). */
+  highlightTotal?: boolean;
   words: string;
   currencyNote: string;
   declaration: string;
@@ -146,6 +150,10 @@ export function statementPdf(d: StatementPdfData) {
   let ry = boxTop;
   const rx = MID + PAD;
   const row = (k: string, v: string) => {
+    if (d.highlight?.includes(k)) {
+      ry = highlightRow(pdf, k, v, ry);
+      return;
+    }
     ry += 12;
     pdf.text(k, rx, ry, { size: 8.5 });
     pdf.text(v, R - PAD, ry, { size: 8.5, align: "right" });
@@ -154,6 +162,7 @@ export function statementPdf(d: StatementPdfData) {
   ry += 4;
   if (d.before.length) pdf.line(MID, ry, R, ry, LINE, 0.5);
   ry += 17;
+  if (d.highlightTotal) pdf.rect(MID + 2, ry - 14, R - MID - 4, 20, { fill: "#EDEDED", stroke: LINE });
   pdf.text(d.totalLabel, rx, ry, { size: 12.5, bold: true });
   pdf.text(nf(d.total), R - PAD, ry, { size: 12.5, bold: true, align: "right" });
   ry += 5;

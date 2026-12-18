@@ -81,6 +81,7 @@ export const returnPdf = (r: ReturnInvoice, bill?: Billing) => {
           ["Remaining net balance", nf(r.invoice.netAmount)],
         ]
       : [],
+    highlight: ["Received amount", "Balance amount", "Remaining net balance"],
     wordsLabel: "Amount Refunded / Credited (in words)",
     notes: r.remarks ? [["Remarks", r.remarks]] : [],
     declaration:
