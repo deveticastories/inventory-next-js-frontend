@@ -50,12 +50,12 @@ export default function QualityCheckScreen() {
 
   const damageOf = (id: string) => {
     if (done) return qcData?.damagedProducts.find((d) => d.purchaseEntryProduct === id)?.qty ?? 0;
-    return num(damage[id] ?? "0");
+    return num(damage[id] || "0");
   };
 
   /** Inline error for a row's damage qty: a whole number from 0 up to the invoice qty. */
   const damageErr = (id: string, purchaseQty: number) =>
-    done ? null : qtyError(damage[id] ?? "0", { label: "Damage qty", min: 0, max: purchaseQty });
+    done ? null : qtyError(damage[id] || "0", { label: "Damage qty", min: 0, max: purchaseQty });
 
   const submitRow = (id: string) => {
     const i = p!.products.find((x) => x._id === id)!;
@@ -138,7 +138,8 @@ export default function QualityCheckScreen() {
                     max={i.purchaseQty}
                     disabled={isLocked}
                     aria-invalid={!!err}
-                    value={done ? String(damageOf(i._id)) : (damage[i._id] ?? "0")}
+                    placeholder="0"
+                    value={done ? String(damageOf(i._id)) : (damage[i._id] ?? "")}
                     onChange={(e) => setDamage({ ...damage, [i._id]: e.target.value })}
                   />
                   {err && <small className="field-error">{err}</small>}

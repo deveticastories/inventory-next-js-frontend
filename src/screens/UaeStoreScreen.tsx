@@ -248,7 +248,7 @@ export default function UaeStoreScreen() {
                         icon="download"
                         disabled={!returnOf.has(x.returnId)}
                         title={`Credit note ${x.returnNo}`}
-                        onClick={() => download(returnOf.get(x.returnId)!)}
+                        onClick={() => download(returnOf.get(x.returnId)!, b)}
                       >
                         PDF
                       </Button>
